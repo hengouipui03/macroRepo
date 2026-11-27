@@ -113,7 +113,7 @@ ButtonLabels(name) {
         case "LobbyPlay": return ["play"]
         case "PickerSummer": return ["summer event", "summer"]
         case "PickerMisty": return ["misty village", "misty"]
-        case "EventTowerView": return ["view event tower"]
+        case "EventTowerView": return ["view event tower", "view event"]
         case "TowerStart": return ["start"]
         case "PlayHere": return ["play here"]
         case "FindMatch": return ["find match"]
@@ -153,9 +153,44 @@ NormalizeWords(text) {
     return RegExReplace(text,"\bspee\b","speed")
 }
 
+; Labels that share an OCR line with other text: the picker's three card names
+; and the NPC dialogue's three choices sit on one line, so the line centre is
+; another option. These are matched word by word and clicked on their words.
+ButtonMatchesWords(name) => name = "PickerSummer" || name = "PickerMisty" || name = "EventTowerView"
+
+; The first run of consecutive OCR words on one line that spells a label; the
+; centre of those words in application-window pixels, or false.
+FindLabelWords(words, labels, geometry) {
+    for label in labels {
+        tokens := StrSplit(label, " ")
+        for i, first in words {
+            if i + tokens.Length - 1 > words.Length
+                break
+            left := first.x, right := first.x + first.w, top := first.y, bottom := first.y + first.h, matched := true
+            for k, token in tokens {
+                word := words[i + k - 1]
+                if NormalizeWords(word.text) != token || Abs(word.y - first.y) > first.h {
+                    matched := false
+                    break
+                }
+                left := Min(left, word.x), right := Max(right, word.x + word.w)
+                top := Min(top, word.y), bottom := Max(bottom, word.y + word.h)
+            }
+            if matched
+                return {x: geometry.cx - geometry.x + (left + right) / 2, y: geometry.cy - geometry.y + (top + bottom) / 2, source: "OCR words " label}
+        }
+    }
+    return false
+}
+
 DiscoverButton(name, geometry) {
     labels := ButtonLabels(name), region := ButtonRegion(name)
-    if labels.Length {
+    if labels.Length && ButtonMatchesWords(name) {
+        if point := FindLabelWords(ReadOcrRows(region[1], region[2], region[3], region[4], true), labels, geometry) {
+            SaveButtonRecord(name, point, geometry, point.source)
+            return point
+        }
+    } else if labels.Length {
         rows := ReadOcrRows(region*)
         for row in rows {
             text := NormalizeWords(row.text)

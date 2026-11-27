@@ -149,6 +149,15 @@ TryStartFromLobby(afterReturnToLobby := false) {
                     stage := "play",playClicks := 0,playClickFails := 0
             }
         case "npc":
+            ; Never walk away from an open dialogue or tower panel.
+            if HasTowerStart() {
+                stage := "tower"
+                continue
+            }
+            if HasEventTowerDialogue() {
+                stage := "talk"
+                continue
+            }
             walkRounds += 1
             promptSeen := WalkToNpcPrompt()
             if promptSeen && gRunning

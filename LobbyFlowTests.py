@@ -85,7 +85,8 @@ WalkToNpcPrompt() {
     return gRunning && promptVisible
 }
 HasEventTowerDialogue() => dialogueOpen
-HasTowerStart() => true
+global towerVisible := false
+HasTowerStart() => towerVisible
 PressGameKey(key) {
     global ePresses,dialogueOnE,dialogueOpen
     ePresses += 1
@@ -172,7 +173,7 @@ Reset(queue := true) {
     portalOk := false,portalClicks := 0,queueRetries := 0
     pickerVisible := false,pickerOnClick := false,pickerOk := true,pickerClicks := 0
     promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
-    buttons := [],buttonOk := Map()
+    buttons := [],buttonOk := Map(),towerVisible := false
     gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
 }
 Misty() {
@@ -274,8 +275,11 @@ try {
     ; E never opens the dialogue: bounded attempts.
     Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,dialogueOnE := false
     Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: open the event tower from the NPC"),"talk reason")
+    ; A dialogue already open after the picker (player still at the NPC): no walking.
+    Reset(false),Misty(),pickerOnClick := true,dialogueOpen := true,portalOk := true
+    Assert(TryStartFromLobby()=true && npcWalks=0 && ePresses=0 && ButtonsAre("EventTowerView,TowerStart"),"walked away from an open dialogue")
     ; Tower Start never opens Play Here.
-    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,buttonOk := Map("TowerStart",false)
+    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,buttonOk := Map("TowerStart",false),towerVisible := true
     Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: tower panel Start"),"tower reason")
     ; The picker card never takes: bounded attempts.
     Reset(false),pickerOnClick := true,pickerOk := false
