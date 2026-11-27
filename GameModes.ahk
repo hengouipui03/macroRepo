@@ -7,9 +7,12 @@
 ;   route    - read the minimap route and walk to a checkpoint before placing
 ;   cards    - the mode shows card choices during a match
 ;   queue    - Queue mode (Find Match) is offered; otherwise Solo is forced
+;   palette  - lit-path colours for the vision ("pathpalette"): "lime", or
+;              "misty" (white chevrons into magenta ones; placement starts at
+;              the white/magenta junction)
 global GAME_MODES := [
-    {name:"Summer",picker:"PickerSummer",approach:"panel",route:true,cards:true,queue:true},
-    {name:"Misty Village",picker:"PickerMisty",approach:"npc",route:false,cards:false,queue:false}]
+    {name:"Summer",picker:"PickerSummer",approach:"panel",route:true,cards:true,queue:true,palette:"lime"},
+    {name:"Misty Village",picker:"PickerMisty",approach:"npc",route:false,cards:false,queue:false,palette:"misty"}]
 global gGameMode := GAME_MODES[1],gGameModeControl := 0
 ; Picker: how long to wait for it after a Play click, and card attempts per round.
 global LOBBY_PICKER_WAIT_MS := 4000,LOBBY_PICKER_ATTEMPT_LIMIT := 3
@@ -208,6 +211,7 @@ PrepareStationarySpot() {
     CloseUnitManagerIfOpen("Unit manager left open from the last match; press F once to close it before placement.")
     gCameraOverheadReady := false
     VisionRequest("worldreset")
+    VisionRequest("pathpalette " gGameMode.palette)
     model := VisionMapModel()
     if !model {
         frame := CaptureMiniMap()

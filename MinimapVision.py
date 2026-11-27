@@ -588,6 +588,12 @@ class World:
         self.area = None
         self.saved_view = None
         self.yellow_path = False
+        # Path colours of the current game mode ("pathpalette"): "lime" (the
+        # usual lime chevrons, yellow on Sand Village) or "misty" (Misty
+        # Village: white chevrons into magenta chevrons, cyan arrows). In
+        # Misty Village placement starts where the white meets the magenta.
+        self.palette = "lime"
+        self.anchor = self.anchor_up = None
         # The path view read from the red overlay (pathview) and every red
         # no-place area in it; kept until the next read or match.
         self.view_area = None
@@ -597,7 +603,72 @@ class World:
         """New match or a moved camera: forget the path view and colour."""
         self.yellow_path = False
         self.view_area = self.blocked = None
+        self.anchor = self.anchor_up = None
         return {"reset": 1}
+
+    def path_palette(self, name):
+        """Set the path colours for the session's game mode (see __init__)."""
+        palette = "misty" if name == "misty" else "lime"
+        if palette != self.palette:
+            self.palette, self.anchor, self.anchor_up = palette, None, None
+        return {"palette": self.palette}
+
+    @staticmethod
+    def solid_parts(mask, minimum):
+        """Only connected parts of at least `minimum` pixels: chevrons, not
+        the pink dots above enemies or thin white name labels."""
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), 8)
+        keep = np.zeros(count, bool)
+        keep[1:] = stats[1:, cv2.CC_STAT_AREA] >= minimum
+        return keep[labels]
+
+    @staticmethod
+    def chevron_parts(mask, width):
+        """Magenta chevrons and their thin edge rails (long, narrow parts,
+        broken up where units stand on them); not the round pink dots above
+        enemies."""
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(mask.astype(np.uint8), 8)
+        keep = np.zeros(count, bool)
+        for index in range(1, count):
+            _, _, w, h, area = stats[index]
+            longest, shortest = max(w, h), max(1, min(w, h))
+            keep[index] = area >= (width * 0.015) ** 2 or (longest >= width * 0.03 and longest >= 4 * shortest)
+        return keep[labels]
+
+    def misty_path(self, h, s, v, keep):
+        """Misty Village path masks and the white/magenta junction.
+
+        Returns (path, arrow, anchor, up): path = white and magenta chevrons,
+        arrow = cyan arrows (support only, as in the lime palette), anchor =
+        the magenta pixel nearest the white chevrons (half-size pixels) and
+        up = the unit direction from it toward the white chevrons, the way
+        the enemies come from (reference space), or None when either colour
+        is missing.
+        """
+        height, width = h.shape
+        inside = keep > 0
+        magenta = self.chevron_parts((h >= 145) & (h <= 170) & (s >= 120) & (v >= 140) & inside, width)
+        # The white chevrons are faintly blue (hue ~109, saturation 40-50).
+        white = (s <= 60) & (v >= 200) & (((h >= 100) & (h <= 125)) | (s <= 25)) & inside
+        white = cv2.morphologyEx(white.astype(np.uint8), cv2.MORPH_CLOSE, np.ones((3, 3), np.uint8)) > 0
+        white = self.solid_parts(white, (width * 0.02) ** 2)
+        arrow = (h >= 86) & (h <= 100) & (s >= 130) & (v >= 220)
+        anchor = up = None
+        if magenta.any() and white.any():
+            gap = cv2.distanceTransform((~white).astype(np.uint8), cv2.DIST_L2, 5)
+            ys, xs = np.nonzero(magenta)
+            nearest = int(np.argmin(gap[ys, xs]))
+            if gap[ys[nearest], xs[nearest]] <= width * 0.08:
+                ax, ay = int(xs[nearest]), int(ys[nearest])
+                wy, wx = np.nonzero(white)
+                near = np.hypot(wx - ax, wy - ay) <= width * 0.15
+                if near.any():
+                    sx, sy = 800.0 / width, 600.0 / height
+                    dx, dy = (wx[near].mean() - ax) * sx, (wy[near].mean() - ay) * sy
+                    length = float(np.hypot(dx, dy))
+                    if length >= 1:
+                        anchor, up = (ax, ay), (dx / length, dy / length)
+        return magenta | white, arrow, anchor, up
 
     def hud_keep(self, height, width):
         """Play-area mask at (height, width): HUD and minimap excluded."""
@@ -777,25 +848,31 @@ class World:
         if self.vision.box is not None and self.vision.static is None:
             left, top, box_w, box_h = self.vision.box
             keep[max(0, top // 2 - 4):(top + box_h) // 2 + 4, max(0, left // 2 - 4):(left + box_w) // 2 + 4] = 0
-        # Sand-tinted maps (Sand Village) light the path pure yellow, hue
-        # 28-31, instead of lime; the sand stays at hue 17-23. Yellow counts
-        # only when it outweighs lime in the play area, so yellow HUD text and
-        # unit effects never add to a lime path on other maps.
-        yellow = (h >= 27) & (h < 32) & (s >= 100) & (v >= 220) & (keep > 0)
-        # The yellow Weather Alert banner sits just above the unit bar; units
-        # are never placed that low, so yellow there is never path.
-        yellow[int(height * 0.74):] = False
-        lime_n, yellow_n = np.count_nonzero(lime & (keep > 0)), np.count_nonzero(yellow)
-        # Once a frame clearly shows a yellow path, the rest of the match keeps
-        # yellow only: green Hill highlights (shown while a Hill/Hybrid unit is
-        # selected), green crate lids and unit effects then never become path.
-        # "worldreset" clears this at each match start.
-        if not self.yellow_path and yellow_n >= height * width * 0.008 and yellow_n > 3 * lime_n:
-            self.yellow_path = True
-        if self.yellow_path:
-            lime = yellow
-        elif yellow_n > 2 * lime_n:
-            lime = lime | yellow
+        if self.palette == "misty":
+            lime, arrow, anchor, up = self.misty_path(h, s, v, keep)
+            # Keep the last junction seen while units briefly cover it.
+            if anchor is not None:
+                self.anchor, self.anchor_up = anchor, up
+        else:
+            # Sand-tinted maps (Sand Village) light the path pure yellow, hue
+            # 28-31, instead of lime; the sand stays at hue 17-23. Yellow counts
+            # only when it outweighs lime in the play area, so yellow HUD text and
+            # unit effects never add to a lime path on other maps.
+            yellow = (h >= 27) & (h < 32) & (s >= 100) & (v >= 220) & (keep > 0)
+            # The yellow Weather Alert banner sits just above the unit bar; units
+            # are never placed that low, so yellow there is never path.
+            yellow[int(height * 0.74):] = False
+            lime_n, yellow_n = np.count_nonzero(lime & (keep > 0)), np.count_nonzero(yellow)
+            # Once a frame clearly shows a yellow path, the rest of the match keeps
+            # yellow only: green Hill highlights (shown while a Hill/Hybrid unit is
+            # selected), green crate lids and unit effects then never become path.
+            # "worldreset" clears this at each match start.
+            if not self.yellow_path and yellow_n >= height * width * 0.008 and yellow_n > 3 * lime_n:
+                self.yellow_path = True
+            if self.yellow_path:
+                lime = yellow
+            elif yellow_n > 2 * lime_n:
+                lime = lime | yellow
         mask = (lime | arrow).astype(np.uint8) & keep
         # Cyan alone (unit rings, scenery) cannot establish a road. Preserve
         # the visible lime evidence before closing/filling gaps in the band.
@@ -1186,6 +1263,13 @@ class World:
             return None
         sx, sy = 800.0 / width, 600.0 / height
         cx, cy = self.centre()
+        # Lines start at the free edge spot nearest the origin: the player, or
+        # in Misty Village the white/magenta junction. There, without a route
+        # direction from AHK, the lanes run toward the white chevrons (front)
+        # and along the magenta (behind), nearest the junction first.
+        ox, oy = self.anchor if self.anchor is not None else (cx, cy)
+        if self.anchor is not None and not (float(ux) or float(uy)):
+            ux, uy = self.anchor_up
         gap = max(2, int(round(12.0 / sx)))
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap * 2 + 1, gap * 2 + 1))
         outside_edge = cv2.dilate(self.area.astype(np.uint8), kernel)
@@ -1235,7 +1319,7 @@ class World:
                 point = points[index]
                 if not allowed(point):
                     continue
-                dx, dy = (point[0] - cx) * sx, (point[1] - cy) * sy
+                dx, dy = (point[0] - ox) * sx, (point[1] - oy) * sy
                 score = float(dx * dx + dy * dy)
                 candidates.append((score, points, index))
         candidates.sort(key=lambda item: item[0])
@@ -1300,7 +1384,9 @@ class World:
             if not line:
                 return None
             reply = {"count": len(line), "front": len(front), "points": ";".join("%d,%d" % (x * 2, y * 2) for x, y in line),
-                     "player": "%d,%d" % (cx * 2, cy * 2)}
+                     "player": "%d,%d" % (cx * 2, cy * 2), "up": "%.4f,%.4f" % (ux, uy)}
+            if self.anchor is not None:
+                reply["origin"] = "%d,%d" % (ox * 2, oy * 2)
             reply.update(self.placement_geometry(line))
             return reply
 
@@ -1537,7 +1623,7 @@ def main():
     world = World(vision)
     commands = {"ping": vision.ping, "load": vision.load, "box": vision.use_box, "locate": vision.locate,
                 "scan": vision.scan, "mark": vision.mark, "moved": vision.moved, "track": vision.track,
-                "debug": vision.debug, "loadworld": world.load, "worldreset": world.reset, "pathview": world.path_view, "pathdebug": world.path_debug, "pathviewclear": world.clear_view, "pathfaildebug": world.path_fail_debug, "toolbar": world.toolbar, "toolbarfixed": world.toolbar_fixed, "world": world.world,
+                "debug": vision.debug, "loadworld": world.load, "worldreset": world.reset, "pathpalette": world.path_palette, "pathview": world.path_view, "pathdebug": world.path_debug, "pathviewclear": world.clear_view, "pathfaildebug": world.path_fail_debug, "toolbar": world.toolbar, "toolbarfixed": world.toolbar_fixed, "world": world.world,
                 "follow": world.follow, "beside": world.beside, "placementline": world.placement_line, "placementneighbours": world.placement_neighbours, "hillspots": world.hill_spots, "validateplacements": world.validate_placements, "placementvalid": world.placement_valid, "onpath": world.onpath, "worlddebug": world.debug,
                 "relocation": world.relocation, "rememberview": world.remember_view, "viewshift": world.view_shift,
                 "unitmanager": world.unit_manager, "cardboxes": world.card_boxes,

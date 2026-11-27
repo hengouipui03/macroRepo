@@ -63,10 +63,13 @@ RefreshPlacementSearch() {
 }
 
 FindPlacementCandidates(acrossRoad := true) {
-    global gPlacementLine,gLastPlacedIndex,gPlacementPreferredSide,REF_W,REF_H,gPlacementUp
+    global gPlacementLine,gLastPlacedIndex,gPlacementPreferredSide,REF_W,REF_H,gPlacementUp,gGameMode
     if !gPlacementLine.Length {
         if !GetClient(&cx,&cy,&cw,&ch)
             return []
+        ; The mode's path colours, again here in case the vision service restarted.
+        if IsSet(gGameMode) && IsObject(gGameMode)
+            VisionRequest("pathpalette " gGameMode.palette)
         scene := VisionRequest("world " cx " " cy " " cw " " ch)
         if !VisionOk(scene) || scene["path"]="0" {
             PlacementSearchDiagnostic("No illuminated world path detected; no slot or placement click sent.")
@@ -79,6 +82,18 @@ FindPlacementCandidates(acrossRoad := true) {
         if !VisionOk(reply) || !reply.Has("points") || reply["points"]="" || !reply.Has("count") || Number(reply["count"])<1 {
             PlacementSearchDiagnostic("Visible path found, but no nearby edge fits the player view; no slot or placement click sent.")
             return []
+        }
+        ; Misty Village: the lanes run from the white/magenta junction, and
+        ; their direction (toward the white chevrons = front) comes back here.
+        if reply.Has("up") && !up.x && !up.y {
+            xy := StrSplit(reply["up"],",")
+            gPlacementUp := {x:Number(xy[1]),y:Number(xy[2])}
+        }
+        if reply.Has("origin") {
+            ; Lane sides are then counted from the junction, not the player.
+            xy := StrSplit(reply["origin"],",")
+            gPlacementUp.ox := Number(xy[1])*REF_W/cw,gPlacementUp.oy := Number(xy[2])*REF_H/ch
+            Log("Misty Village: placement starts at the white/magenta junction (" Round(gPlacementUp.ox) "," Round(gPlacementUp.oy) ").")
         }
         for text in StrSplit(reply["points"],";") {
             xy := StrSplit(text,",")
@@ -141,10 +156,12 @@ PlacementLaneOrder() {
         else
             behind.Push(point.index)
     }
-    ; Which side each edge unit is on, seen from the player (screen centre).
+    ; Which side each edge unit is on, seen from the lanes' start: the player
+    ; (screen centre), or the Misty Village junction.
+    ox := gPlacementUp.HasProp("ox")?gPlacementUp.ox:400,oy := gPlacementUp.HasProp("oy")?gPlacementUp.oy:300
     inFront := 0,inBehind := 0
     for item in EdgeAnchors() {
-        if (item.x-400)*gPlacementUp.x+(item.y-300)*gPlacementUp.y>=0
+        if (item.x-ox)*gPlacementUp.x+(item.y-oy)*gPlacementUp.y>=0
             inFront += 1
         else
             inBehind += 1

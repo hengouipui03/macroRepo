@@ -41,6 +41,14 @@ match always starts on the same spot by the path, so the macro only sets the
 overhead camera (I, tilt, O), switches P on and clicks Yes. Placement never
 relocates in this mode (it keeps retrying spots in view), and there are no cards.
 
+Misty Village lights its path differently: white chevrons run into magenta
+chevrons (with cyan arrows). The mode tells the vision to read those colours
+("pathpalette misty"; lime stays the default), and placement starts at the
+junction where the white meets the magenta instead of beside the player. From
+there the two lanes run toward the white chevrons (front) and along the magenta
+(behind), nearest the junction first, so units stay close to it. Round pink dots
+above enemies are ignored. MistyPathTests.py checks this on a real frame.
+
 The lobby start (LobbyFlow.ahk, TryStartFromLobby) is one loop with named stages
 (find Play, click Play, walk to the panel, queue prompt or portal). Each stage has
 a bound; a stage that gives up logs its name and restarts once from the Play stage,

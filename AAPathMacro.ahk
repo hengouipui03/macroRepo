@@ -778,6 +778,7 @@ EnsureRouteAndSpawn() {
     gCameraOverheadReady := false
     ; New match: the vision forgets the last map's path colour (yellow on Sand Village).
     VisionRequest("worldreset")
+    VisionRequest("pathpalette " gGameMode.palette)
     gMapModel := VisionMapModel()
     if !gMapModel {
         frame := CaptureMiniMap()
