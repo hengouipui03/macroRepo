@@ -12,7 +12,7 @@ global LOBBY_PLAY_CLICK_LIMIT := 2,LOBBY_PLAY_CLICK_FAIL_LIMIT := 3,LOBBY_SAVED_
 global LOBBY_WALK_MS := 10,LOBBY_WALK_GRACE_MS := 5,LOBBY_WALK_ROUND_LIMIT := 3,LOBBY_QUEUE_RETRY_LIMIT := 4
 global LOBBY_PORTAL_ATTEMPT_LIMIT := 3,LOBBY_PORTAL_RETRY_PAUSE_MS := 1,LOBBY_RESTART_LIMIT := 2
 global RECONNECT_CLICK_CADENCE_MS := 50,RECONNECT_GIVE_UP_MS := 600
-global LOBBY_PICKER_WAIT_MS := 7,LOBBY_PICKER_ATTEMPT_LIMIT := 3,LOBBY_NPC_WALK_MS := 12,LOBBY_NPC_POLL_MS := 1
+global LOBBY_PICKER_WAIT_MS := 7,LOBBY_PICKER_ATTEMPT_LIMIT := 3,LOBBY_NPC_WALK_MS := 12
 global LOBBY_DIALOGUE_WAIT_MS := 8,LOBBY_TALK_ATTEMPT_LIMIT := 3,LOBBY_TOWER_ATTEMPT_LIMIT := 3
 global gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
 GameModeApproach() => gGameMode.approach
@@ -76,6 +76,14 @@ ClickModePickerCard() {
     return pickerOk
 }
 HasNpcPrompt() => promptVisible
+; The tapped W walk is stubbed: one call = one walk round, W pressed and released.
+WalkToNpcPrompt() {
+    global npcWalks,promptOnWalk,promptVisible,wDown,wUp
+    npcWalks += 1,wDown += 1,wUp += 1
+    if promptOnWalk && npcWalks>=promptOnWalk
+        promptVisible := true
+    return gRunning && promptVisible
+}
 HasEventTowerDialogue() => dialogueOpen
 HasTowerStart() => true
 PressGameKey(key) {
@@ -98,14 +106,8 @@ ReadVisibleLobbyPlay() => playVisible ? {x:5,y:5} : false
 LobbyPlayAt(x,y) => true
 HasOpenPortal() => true
 WaitFor(test,timeoutMs,pollMs := 80) {
-    global gRunning,waits,panelOnWalk,walks,panelOpen,npcWalks,promptOnWalk,promptVisible
+    global gRunning,waits,panelOnWalk,walks,panelOpen
     waits += 1
-    if timeoutMs=LOBBY_NPC_WALK_MS {
-        npcWalks += 1
-        if promptOnWalk && npcWalks>=promptOnWalk
-            promptVisible := true
-        return gRunning && test.Call()
-    }
     if timeoutMs=LOBBY_WALK_MS || timeoutMs=LOBBY_WALK_GRACE_MS {
         if timeoutMs=LOBBY_WALK_MS {
             walks += 1

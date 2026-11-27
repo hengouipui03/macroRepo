@@ -13,8 +13,9 @@ global GAME_MODES := [
 global gGameMode := GAME_MODES[1],gGameModeControl := 0
 ; Picker: how long to wait for it after a Play click, and card attempts per round.
 global LOBBY_PICKER_WAIT_MS := 4000,LOBBY_PICKER_ATTEMPT_LIMIT := 3
-; Event NPC: one W hold until the prompt shows, then E / dialogue / tower Start.
-global LOBBY_NPC_WALK_MS := 12000,LOBBY_NPC_POLL_MS := 200
+; Event NPC: W walking time cap per round, the W tap length between prompt
+; reads, and the share of the learned walk time held in one go before tapping.
+global LOBBY_NPC_WALK_MS := 12000,LOBBY_NPC_PULSE_MS := 250,LOBBY_NPC_LEARNED_SHARE := 0.7
 global LOBBY_DIALOGUE_WAIT_MS := 4000,LOBBY_TALK_ATTEMPT_LIMIT := 3,LOBBY_TOWER_ATTEMPT_LIMIT := 3
 
 GameModeNames() {
@@ -111,6 +112,45 @@ HasNpcPrompt() {
             return true
     }
     return false
+}
+
+; Walk W to the NPC and stop as soon as its prompt shows. A prompt read (OCR)
+; takes long enough that reading during one long W hold walked well past the
+; NPC, so W is tapped (LOBBY_NPC_PULSE_MS) with a read after each tap: the
+; overshoot is at most one tap. The walk time that reached the prompt is
+; learned (learning.ini [lobby.npc]); next time most of it is walked in one
+; hold before tapping, so only the last stretch is slow.
+WalkToNpcPrompt() {
+    global gRunning,LEARNING_FILE,LOBBY_NPC_WALK_MS,LOBBY_NPC_PULSE_MS,LOBBY_NPC_LEARNED_SHARE
+    if HasNpcPrompt()
+        return true
+    learned := MemoryRead("lobby.npc","walk_ms","0")
+    walked := 0
+    if IsInteger(learned) && learned>0 {
+        lead := Min(LOBBY_NPC_WALK_MS,Round(learned*LOBBY_NPC_LEARNED_SHARE))
+        Log("Hold W " lead " ms (learned walk to the NPC: " learned " ms), then tap W until the prompt shows.")
+        if !HoldWalkKey(lead)
+            return false
+        walked := lead
+    } else
+        Log("Tap W until the [E] Flutter prompt shows (walk time not learned yet).")
+    while gRunning {
+        if HasNpcPrompt() {
+            try IniWrite walked,LEARNING_FILE,"lobby.npc","walk_ms"
+            Log("[E] Flutter prompt seen after " walked " ms of walking; W released.")
+            return true
+        }
+        if walked>=LOBBY_NPC_WALK_MS || !HoldWalkKey(LOBBY_NPC_PULSE_MS)
+            return false
+        walked += LOBBY_NPC_PULSE_MS
+    }
+    return false
+}
+
+HoldWalkKey(ms) {
+    Send "{w down}"
+    try return ActionPause(ms,false)
+    finally Send "{w up}"
 }
 
 ; The NPC dialogue's choice row: [View Event Tower] / How does the tower work? / [Leave].

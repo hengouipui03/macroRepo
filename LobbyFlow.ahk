@@ -64,7 +64,7 @@ TryStartFromLobby(afterReturnToLobby := false) {
     global LOBBY_PLAY_CLICK_LIMIT,LOBBY_PLAY_CLICK_FAIL_LIMIT,LOBBY_SAVED_PLAY_FALLBACK
     global LOBBY_WALK_MS,LOBBY_WALK_GRACE_MS,LOBBY_WALK_ROUND_LIMIT,LOBBY_QUEUE_RETRY_LIMIT
     global LOBBY_PORTAL_ATTEMPT_LIMIT,LOBBY_PORTAL_RETRY_PAUSE_MS,LOBBY_RESTART_LIMIT
-    global LOBBY_PICKER_WAIT_MS,LOBBY_PICKER_ATTEMPT_LIMIT,LOBBY_NPC_WALK_MS,LOBBY_NPC_POLL_MS
+    global LOBBY_PICKER_WAIT_MS,LOBBY_PICKER_ATTEMPT_LIMIT,LOBBY_NPC_WALK_MS
     global LOBBY_DIALOGUE_WAIT_MS,LOBBY_TALK_ATTEMPT_LIMIT,LOBBY_TOWER_ATTEMPT_LIMIT
     play := 0,findMatch := 0
     playWaitMs := afterReturnToLobby ? LOBBY_PLAY_WAIT_AFTER_RETURN_MS : LOBBY_PLAY_WAIT_MS
@@ -149,11 +149,8 @@ TryStartFromLobby(afterReturnToLobby := false) {
                     stage := "play",playClicks := 0,playClickFails := 0
             }
         case "npc":
-            walkRounds += 1,promptSeen := false
-            Log("Hold W until the [E] Flutter prompt appears, then release W.")
-            Send "{w down}"
-            try promptSeen := WaitFor(HasNpcPrompt,LOBBY_NPC_WALK_MS,LOBBY_NPC_POLL_MS)
-            finally Send "{w up}"
+            walkRounds += 1
+            promptSeen := WalkToNpcPrompt()
             if promptSeen && gRunning
                 stage := "talk"
             else if gRunning && walkRounds>=LOBBY_WALK_ROUND_LIMIT

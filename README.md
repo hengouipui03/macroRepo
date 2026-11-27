@@ -31,9 +31,12 @@ Summer: Play -> picker card -> hold W until Play Here appears -> release W ->
 Play Here -> Open -> Start -> wait for Vote Start.
 
 Misty Village (Solo only; the Solo/Queue dropdown is locked to Solo): Play ->
-picker card -> hold W until the "[E] Flutter" prompt appears -> release W -> E ->
+picker card -> walk W until the "[E] Flutter" prompt appears -> E ->
 [View Event Tower] -> the tower panel's Start -> Play Here -> Open -> Start ->
-wait for Vote Start. At Vote Start there is no minimap route and no walking: the
+wait for Vote Start. The walk taps W (250 ms) with a prompt read after each tap,
+so it stops at most one tap past the prompt; the walk time that reached it is
+learned (learning.ini [lobby.npc] walk_ms) and 70% of it is walked in one hold
+next time before tapping. At Vote Start there is no minimap route and no walking: the
 match always starts on the same spot by the path, so the macro only sets the
 overhead camera (I, tilt, O), switches P on and clicks Yes. Placement never
 relocates in this mode (it keeps retrying spots in view), and there are no cards.
