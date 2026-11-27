@@ -95,10 +95,10 @@ TryStartFromLobby(afterReturnToLobby := false) {
                 if afterReturnToLobby && LOBBY_SAVED_PLAY_FALLBACK {
                     Log("Lobby: Play was not read within " Round(playWaitMs/1000) " s; using the saved Play position (fallback).")
                     if ClickSavedLobbyPlay() {
-                        if panelReady.Call()
-                            stage := "panel"
-                        else if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
+                        if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
                             stage := "picker"
+                        else if panelReady.Call()
+                            stage := "panel"
                         else if panelApproach
                             stage := "walk"
                         else
@@ -118,11 +118,14 @@ TryStartFromLobby(afterReturnToLobby := false) {
             } else {
                 playClicks += 1
                 Log("Lobby Play verified and clicked (" playClicks "/" LOBBY_PLAY_CLICK_LIMIT ").")
-                ; A click that opened the panel or the picker is not repeated.
-                if panelReady.Call()
-                    stage := "panel"
-                else if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
+                ; A click that opened the picker or the panel is not repeated.
+                ; The picker is checked first: its green-bordered Summer card
+                ; also passes the panel's colour check (HasMatchmakingPanel),
+                ; which sent the macro to Play Here / Open on the picker.
+                if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
                     stage := "picker"
+                else if panelReady.Call()
+                    stage := "panel"
                 else if playClicks<LOBBY_PLAY_CLICK_LIMIT
                     stage := "play"
                 else if panelApproach

@@ -255,6 +255,10 @@ try {
     Assert(TryStartFromLobby()=true && !ends.Length,"misty start failed: " (ends.Length?ends[1]:""))
     Assert(clicks=1 && pickerClicks=1 && npcWalks=1 && walks=0 && ePresses=1 && wDown=1 && wUp=1,"misty counts: clicks=" clicks " npc=" npcWalks " e=" ePresses)
     Assert(ButtonsAre("EventTowerView,TowerStart") && portalClicks=2,"misty button order")
+    ; Regression: the picker's green Summer card also passes the panel colour
+    ; check. The picker must win, so Misty is chosen and its walk runs.
+    Reset(false),Misty(),pickerOnClick := true,panelOnClick := 1,promptOnWalk := 1,portalOk := true
+    Assert(TryStartFromLobby()=true && pickerClicks=1 && npcWalks=1 && ePresses=1 && ButtonsAre("EventTowerView,TowerStart"),"picker mistaken for the matchmaking panel")
     ; An already open dialogue is not toggled with another E.
     Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,portalOk := true,dialogueOpen := true
     Assert(TryStartFromLobby()=true && ePresses=0,"open dialogue pressed E again")
