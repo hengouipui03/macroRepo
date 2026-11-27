@@ -17,7 +17,7 @@ global gCardHandling := false,gCardAction := "",gCardPollAt := 0,gCardInterruptE
 BuildLearningTab(app) {
     global gLearnButton, gTeachCard, gTeachKind, gTeachStat
     app.AddText("x28 y143 w410", "Static buttons: select a name, hover it in Roblox, press F10.")
-    gLearnButton := app.AddDropDownList("x28 y174 w220 Choose1 c20212D BackgroundFFFFFF", ["LobbyPlay", "PlayHere", "FindMatch", "PortalOpen", "PortalStart", "PathToggle", "SettingsGear", "TeleportSpawn", "SettingsClose", "VoteYes", "DefeatNext", "Replay", "UnitPanelClose"])
+    gLearnButton := app.AddDropDownList("x28 y174 w220 Choose1 c20212D BackgroundFFFFFF", ["LobbyPlay", "PickerSummer", "PickerMisty", "EventTowerView", "TowerStart", "PlayHere", "FindMatch", "PortalOpen", "PortalStart", "PathToggle", "SettingsGear", "TeleportSpawn", "SettingsClose", "VoteYes", "DefeatNext", "Replay", "UnitPanelClose"])
     app.AddText("x28 y211 w405 h58", "F10 saves pixels relative to the Roblox application window, including its title bar. Moving Roblox does not change the saved point. Different window sizes have separate records.")
     app.AddText("x28 y285 w405", "Teach an unreadable card once while its choice is visible:")
     gTeachCard := app.AddDropDownList("x28 y315 w92 Choose1 c20212D BackgroundFFFFFF", ["Card 1", "Card 2", "Card 3"])
@@ -111,6 +111,10 @@ LearnHoveredButton(*) {
 ButtonLabels(name) {
     switch name {
         case "LobbyPlay": return ["play"]
+        case "PickerSummer": return ["summer event", "summer"]
+        case "PickerMisty": return ["misty village", "misty"]
+        case "EventTowerView": return ["view event tower"]
+        case "TowerStart": return ["start"]
         case "PlayHere": return ["play here"]
         case "FindMatch": return ["find match"]
         case "PortalOpen": return ["open"]
@@ -127,6 +131,9 @@ ButtonLabels(name) {
 ButtonRegion(name) {
     switch name {
         case "LobbyPlay": return [0, 130, 220, 465]
+        case "PickerSummer", "PickerMisty": return [150, 250, 650, 400]
+        case "EventTowerView": return [150, 440, 650, 505]
+        case "TowerStart": return [300, 415, 500, 480]
         case "FindMatch": return [395, 260, 535, 395]
         case "PathToggle": return [590, 0, 795, 55]
         case "VoteYes": return [280, 60, 500, 145]
@@ -153,7 +160,9 @@ DiscoverButton(name, geometry) {
         for row in rows {
             text := NormalizeWords(row.text)
             for label in labels {
-        if StrReplace(text, " ") = StrReplace(label, " ") {
+                ; Long labels may carry OCR noise around them ("[View Event Tower]").
+                compact := StrReplace(text, " "), wanted := StrReplace(label, " ")
+                if compact = wanted || (StrLen(wanted) >= 10 && InStr(compact, wanted)) {
                     point := {x: geometry.cx - geometry.x + row.x + row.w / 2, y: geometry.cy - geometry.y + row.y + row.h / 2, source: "OCR label " text}
                     SaveButtonRecord(name, point, geometry, point.source)
                     return point

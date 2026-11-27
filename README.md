@@ -23,8 +23,20 @@ same setup from unit_settings.ini. Keep that file when updating the macro.
 
 ## Lobby sequence
 
-Play -> hold W until Play Here appears -> release W -> Play Here -> Open ->
-Start -> wait for Vote Start. There is no other lobby-menu handling.
+Pick the game mode in the GUI's Game dropdown (saved; one mode per session).
+Lobby Play opens the game mode picker ("Where do you want to Play?"); the macro
+clicks the mode's card, read by OCR (PickerSummer / PickerMisty, teachable with F10).
+
+Summer: Play -> picker card -> hold W until Play Here appears -> release W ->
+Play Here -> Open -> Start -> wait for Vote Start.
+
+Misty Village (Solo only; the Solo/Queue dropdown is locked to Solo): Play ->
+picker card -> hold W until the "[E] Flutter" prompt appears -> release W -> E ->
+[View Event Tower] -> the tower panel's Start -> Play Here -> Open -> Start ->
+wait for Vote Start. At Vote Start there is no minimap route and no walking: the
+match always starts on the same spot by the path, so the macro only sets the
+overhead camera (I, tilt, O), switches P on and clicks Yes. Placement never
+relocates in this mode (it keeps retrying spots in view), and there are no cards.
 
 The lobby start (LobbyFlow.ahk, TryStartFromLobby) is one loop with named stages
 (find Play, click Play, walk to the panel, queue prompt or portal). Each stage has
@@ -324,8 +336,12 @@ The macro clicks the visible Next caption, then clicks game space five times
 with 300 ms pauses between clicks to dismiss rewards. Delayed reward overlays
 are dismissed again while the endgame transition remains active.
 
-Once the paired Return to lobby and Replay buttons appear, focused OCR reads
-the Replay button and clicks it once. Return to lobby is never selected.
+Once the exit row appears (Return to lobby on the left, one button on its right),
+the macro clicks the right-hand button once. Its word changes with the outcome and
+mode (Replay, Retry, Next) but it always leads to the next Vote Start, so it is
+found by position: any word on Return to lobby's row, right of it; if the word is
+unreadable but the yellow button is seen, the position mirrored around the centre.
+Return to lobby is never selected (except in Queue mode).
 The macro then waits up to three minutes for the next Vote Start, without
 restarting the lobby flow. Once that new Vote Start is visible, the old endgame
 state is cleared and the minimap/camera/build preparation runs again, whether

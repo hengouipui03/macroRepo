@@ -53,7 +53,10 @@ LobbyPlayAt(x,y) {
     return CountRef(Max(0,x-20),Max(0,y-34),x+20,y+8,4,IsLobbyCyan)>8
 }
 
-; One loop with explicit stages: play -> walk -> panel -> (queue | portal).
+; One loop with explicit stages:
+;   play -> picker -> walk -> panel -> (queue | portal)            (Summer)
+;   play -> picker -> npc -> talk -> tower -> portal               (Misty Village)
+; The picker card and the approach come from the game mode profile (GameModes.ahk).
 ; Returns the submit time (Queue mode), true (Solo mode) or false (stopped, or
 ; the run was ended here after the restart limit; EndRun has logged why).
 TryStartFromLobby(afterReturnToLobby := false) {
@@ -61,11 +64,16 @@ TryStartFromLobby(afterReturnToLobby := false) {
     global LOBBY_PLAY_CLICK_LIMIT,LOBBY_PLAY_CLICK_FAIL_LIMIT,LOBBY_SAVED_PLAY_FALLBACK
     global LOBBY_WALK_MS,LOBBY_WALK_GRACE_MS,LOBBY_WALK_ROUND_LIMIT,LOBBY_QUEUE_RETRY_LIMIT
     global LOBBY_PORTAL_ATTEMPT_LIMIT,LOBBY_PORTAL_RETRY_PAUSE_MS,LOBBY_RESTART_LIMIT
+    global LOBBY_PICKER_WAIT_MS,LOBBY_PICKER_ATTEMPT_LIMIT,LOBBY_NPC_WALK_MS,LOBBY_NPC_POLL_MS
+    global LOBBY_DIALOGUE_WAIT_MS,LOBBY_TALK_ATTEMPT_LIMIT,LOBBY_TOWER_ATTEMPT_LIMIT
     play := 0,findMatch := 0
     playWaitMs := afterReturnToLobby ? LOBBY_PLAY_WAIT_AFTER_RETURN_MS : LOBBY_PLAY_WAIT_MS
     panelReady := gQueueMode ? () => (findMatch := ReadVisibleFindMatch()) : HasMatchmakingPanel
     restarts := 0,stage := "play"
     playClicks := 0,playClickFails := 0,walkRounds := 0,queueTries := 0,portalTries := 0
+    pickerTries := 0,talkTries := 0,towerTries := 0
+    ; Without the picker (older UI) only the panel walk can follow Play.
+    panelApproach := GameModeApproach()="panel"
     while gRunning {
         failed := ""
         switch stage {
@@ -75,18 +83,27 @@ TryStartFromLobby(afterReturnToLobby := false) {
                 stage := "panel"
                 continue
             }
-            if playClicks>=LOBBY_PLAY_CLICK_LIMIT {
+            if playClicks>=LOBBY_PLAY_CLICK_LIMIT && panelApproach {
                 stage := "walk"
                 continue
             }
-            if !WaitFor(() => (play := ReadVisibleLobbyPlay()),playWaitMs,LOBBY_PLAY_POLL_MS) {
+            if playClicks>=LOBBY_PLAY_CLICK_LIMIT
+                failed := "open the game mode picker (" playClicks " Play clicks)"
+            else if !WaitFor(() => (play := ReadVisibleLobbyPlay()),playWaitMs,LOBBY_PLAY_POLL_MS) {
                 if !gRunning
                     return false
                 if afterReturnToLobby && LOBBY_SAVED_PLAY_FALLBACK {
                     Log("Lobby: Play was not read within " Round(playWaitMs/1000) " s; using the saved Play position (fallback).")
-                    if ClickSavedLobbyPlay()
-                        stage := panelReady.Call() ? "panel" : "walk"
-                    else if gRunning
+                    if ClickSavedLobbyPlay() {
+                        if panelReady.Call()
+                            stage := "panel"
+                        else if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
+                            stage := "picker"
+                        else if panelApproach
+                            stage := "walk"
+                        else
+                            failed := "open the game mode picker (saved Play position)"
+                    } else if gRunning
                         failed := "find Play (no saved position either)"
                 } else
                     failed := "find Play (not read within " Round(playWaitMs/1000) " s)"
@@ -101,8 +118,82 @@ TryStartFromLobby(afterReturnToLobby := false) {
             } else {
                 playClicks += 1
                 Log("Lobby Play verified and clicked (" playClicks "/" LOBBY_PLAY_CLICK_LIMIT ").")
-                ; A click that opened the panel is not repeated.
-                stage := panelReady.Call() ? "panel" : (playClicks>=LOBBY_PLAY_CLICK_LIMIT ? "walk" : "play")
+                ; A click that opened the panel or the picker is not repeated.
+                if panelReady.Call()
+                    stage := "panel"
+                else if WaitFor(HasModePicker,LOBBY_PICKER_WAIT_MS,LOBBY_PANEL_POLL_MS)
+                    stage := "picker"
+                else if playClicks<LOBBY_PLAY_CLICK_LIMIT
+                    stage := "play"
+                else if panelApproach
+                    stage := "walk"
+                else
+                    failed := "open the game mode picker (" playClicks " Play clicks)"
+            }
+        case "picker":
+            pickerTries += 1
+            if ClickModePickerCard() {
+                stage := panelApproach ? "walk" : "npc"
+                continue
+            }
+            if !gRunning
+                return false
+            if pickerTries>=LOBBY_PICKER_ATTEMPT_LIMIT
+                failed := "pick " gGameMode.name " in the game mode picker (" pickerTries " attempts)"
+            else {
+                Log("Lobby: the " gGameMode.name " card did not close the picker (" pickerTries "/" LOBBY_PICKER_ATTEMPT_LIMIT "); trying again.")
+                if !HasModePicker()
+                    stage := "play",playClicks := 0,playClickFails := 0
+            }
+        case "npc":
+            walkRounds += 1,promptSeen := false
+            Log("Hold W until the [E] Flutter prompt appears, then release W.")
+            Send "{w down}"
+            try promptSeen := WaitFor(HasNpcPrompt,LOBBY_NPC_WALK_MS,LOBBY_NPC_POLL_MS)
+            finally Send "{w up}"
+            if promptSeen && gRunning
+                stage := "talk"
+            else if gRunning && walkRounds>=LOBBY_WALK_ROUND_LIMIT
+                failed := "walk to the event NPC (" walkRounds " rounds)"
+            else if gRunning {
+                Log("The [E] Flutter prompt did not appear after " Round(LOBBY_NPC_WALK_MS/1000) " seconds of walking; back to lobby Play.")
+                playClicks := 0,playClickFails := 0
+                stage := "play"
+            }
+        case "talk":
+            ; E opens the dialogue (skipped when it is already open); its
+            ; [View Event Tower] click is confirmed by the tower panel's Start.
+            talkTries += 1
+            opened := HasEventTowerDialogue()
+                || (PressGameKey("e") && WaitFor(HasEventTowerDialogue,LOBBY_DIALOGUE_WAIT_MS,LOBBY_PANEL_POLL_MS))
+            if opened && ClickButton("EventTowerView",-1,() => WaitFor(HasTowerStart,LOBBY_DIALOGUE_WAIT_MS,LOBBY_PANEL_POLL_MS)) {
+                stage := "tower"
+                continue
+            }
+            if !gRunning
+                return false
+            if talkTries>=LOBBY_TALK_ATTEMPT_LIMIT
+                failed := "open the event tower from the NPC (" talkTries " attempts)"
+            else {
+                Log("Lobby: " (opened?"[View Event Tower] did not open the tower panel":"E did not open the NPC dialogue") " (" talkTries "/" LOBBY_TALK_ATTEMPT_LIMIT "); trying again.")
+                if !opened && !HasNpcPrompt()
+                    stage := "npc"
+            }
+        case "tower":
+            ; Start is confirmed by the Play Here / Find Match panel.
+            towerTries += 1
+            if ClickButton("TowerStart",-1,() => WaitFor(HasMatchmakingPanel,LOBBY_DIALOGUE_WAIT_MS,LOBBY_PANEL_POLL_MS)) {
+                stage := "portal"
+                continue
+            }
+            if !gRunning
+                return false
+            if towerTries>=LOBBY_TOWER_ATTEMPT_LIMIT
+                failed := "tower panel Start (" towerTries " attempts)"
+            else {
+                Log("Lobby: tower Start did not open Play Here (" towerTries "/" LOBBY_TOWER_ATTEMPT_LIMIT "); trying again.")
+                if !HasTowerStart()
+                    stage := "talk"
             }
         case "walk":
             walkRounds += 1
@@ -159,6 +250,7 @@ TryStartFromLobby(afterReturnToLobby := false) {
         Notify("Lobby: restarting from the Play stage (" restarts "/" LOBBY_RESTART_LIMIT ") after '" failed "' gave up.")
         stage := "play"
         playClicks := 0,playClickFails := 0,walkRounds := 0,queueTries := 0,portalTries := 0
+        pickerTries := 0,talkTries := 0,towerTries := 0
     }
     return false
 }

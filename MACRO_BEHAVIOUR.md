@@ -13,6 +13,7 @@ to the live Roblox client area at run time. Roblox is sized to 1401 x 975 outer 
 | `AAPathMacro.ahk` | Entry point, GUI, hotkeys, input primitives, colour helpers, card detection/choice, Vote Start flow, the match state machine (`RunMacro`), session control and disconnect detection (`CheckDisconnect`), idle keep-alive, self-tests. |
 | `MatchState.ahk` | The one owner of the match phase (`gPhase`: Idle, Lobby, Preparing, Placing, Upgrading, Watching, Ended) and of the per-match reset. `SetPhase`, `InPhase`, `ResetMatchState`, `EndRun`. |
 | `LobbyFlow.ahk` | The lobby start and the reconnect loop: `TryStartFromLobby` (staged and bounded), the Play-button readers, `ReconnectAndRestart` and its give-up. All their bounds are constants at the top of the file. |
+| `GameModes.ahk` | Game mode profiles (Summer, Misty Village): the picker card, the lobby approach (panel walk or NPC + event tower), whether the mode walks a route and shows cards, whether Queue is offered. The Game dropdown, the picker / NPC / dialogue / tower readers, `PressGameKey`, and `PrepareStationarySpot` for modes without a route. |
 | `QueueMatch.ahk` | Queue mode: Find Match, the number prompt, Submit, waiting for the queued match (`WaitForQueuedMatch` gives up after `QUEUE_WAIT_LIMIT_MS`, 15 min, logs it and hands over to `RecoverVoteStart`). |
 | `UnitSettings.ahk` | Six unit slots (enabled, name, count, priority, target, Hill only / Hybrid / Money, mutually exclusive) saved to `unit_settings.ini`. |
 | `MapNavigation.ahk` | Minimap reading (Python vision or AHK fallback), route graph, checkpoints, player probing, movement, obstacle escape, lit-path following. |
@@ -24,7 +25,7 @@ to the live Roblox client area at run time. Roblox is sized to 1401 x 975 outer 
 | `UnitManager.ahk` | F unit manager: when F may be pressed, keeping it open, scrolling, finding purchase #N's tile (odd/even layout), the exact scan of every tile (`ScanManagerTiles`). |
 | `Learning.ahk` | OCR, learned buttons, card text policy and ranking, placement memory. |
 | `CardContext.ahk` | Card word colour (green/red) reading, pixel green detection, resistance preference tab, right-panel match modifiers. |
-| `Endgame.ahk` | End screen detection, Next/reward dismissal, Replay. |
+| `Endgame.ahk` | End screen detection, Next/reward dismissal, the right-hand exit button (Replay/Retry/Next, found by position). |
 | `Discord.ahk` | Optional WIN/LOSS webhook with screenshot, and `DiscordWarn` for give-ups (a slot given up, a Reconnect that did not reach the lobby). |
 | `MinimapVision.py` | OpenCV service (minimap, lit path, placement lines, Hill spots, unit manager tiles: segments, Max, Upg point, portrait colours). AHK sends all input. |
 | `OCRBridge.ps1` | Windows OCR bridge used by `ReadOcrRows`. |
@@ -72,11 +73,13 @@ Each module owns one thing. A change goes into the module that owns the concern;
 ```
 F6 → StartMacro → RunMacro (loops on "replay" and "restart")
   ├─ phase Lobby                    F is forbidden outside the Upgrading phase
-  ├─ Lobby: Play → hold W → Play Here → Open → Start   (TryStartFromLobby, staged and bounded, see §7a)
+  ├─ Lobby: Play → picker card → (Summer) hold W → Play Here → Open → Start   (TryStartFromLobby, staged and bounded, see §7a)
+  │         (Misty Village) hold W until [E] Flutter → E → [View Event Tower] → tower Start → Play Here → Open → Start
   ├─ Wait for Vote Start (45 s); on timeout → RecoverVoteStart
   ├─ ResetMatchState + phase Preparing   every module's per-match state is cleared here, once
   ├─ EnsureRouteAndSpawn            minimap → P lit (EnsurePathLight "vote") → overhead camera → find player → 3 checkpoints
   ├─ NavigateForPlacement           walk to checkpoint 1 (50 s prep budget)
+  │    (modes without a route, Misty Village: PrepareStationarySpot instead — overhead camera → P, no walking, final checkpoint so no relocation)
   ├─ TryVoteStart                   click the green Yes
   ├─ phase Placing + EnsurePathLight "placing"   P checked again; an off-on cycle once if this map variant should show a lit path
   ├─ PlaceConfiguredBuild           every enabled slot × count, cards handled throughout, NO upgrades, NO F

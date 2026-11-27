@@ -1,4 +1,8 @@
-﻿; [Reward popups] -> Result modal -> Next -> Replay -> wait for a fresh Vote Start.
+﻿; [Reward popups] -> Result modal -> Next -> exit row -> wait for a fresh Vote Start.
+; The exit row is Return to lobby (left) and one button on its right whose word
+; changes with the outcome and mode (Replay, Retry, Next) but always leads to
+; the next Vote Start; it is found by position, not by its word. Stage name
+; "replay" covers that right-hand button.
 global gEndHandling := false,gAwaitingReplayMap := false,gAwaitingLobby := false,gEndResult := ""
 global gEndNextClickAt := 0,gEndScreenAt := 0,gEndScreenCache := 0
 global gEndRewardOcrQuietUntil := 0
@@ -86,8 +90,10 @@ ParseEndRewardRows(rows) {
     return EndEmptyScreen()
 }
 
-ParseEndScreenRows(rows,geometry) {
-    outcome := "",stats := false,next := 0,replay := 0,lobby := 0
+; rightButton: the colours already show a button right of Return to lobby, so
+; an unread word there still yields its position (mirrored around the centre).
+ParseEndScreenRows(rows,geometry,rightButton := false) {
+    outcome := "",stats := false,next := 0,lobby := 0,right := []
     for row in rows {
         text := NormalizeWords(row.text)
         x := (row.x+row.w/2)*800/geometry.cw
@@ -103,15 +109,25 @@ ParseEndScreenRows(rows,geometry) {
             stats := true
         if RegExMatch(text,"\bnext\b") && x>=240 && x<=420 && y>=345 && y<=450
             next := {x:x,y:y}
-        if RegExMatch(text,"\breplay\b") && x>=385 && x<=610 && y>=75 && y<=175
-            replay := {x:x,y:y}
         if RegExMatch(text,"\breturn\s*to\s*lobby\b") && x>=200 && x<=410 && y>=75 && y<=175
             lobby := {x:x,y:y}
+        else if RegExMatch(text,"[a-z]{2}") && !RegExMatch(text,"lobby|waiting|players") && x>=385 && x<=610 && y>=75 && y<=175
+            right.Push({x:x,y:y})
     }
     if next
         return {stage:"next",result:outcome,x:next.x,y:next.y}
-    if replay && lobby && lobby.x<replay.x && Abs(lobby.y-replay.y)<25
-        return {stage:"replay",result:"",x:replay.x,y:replay.y,lobby:lobby}
+    if !lobby
+        return EndEmptyScreen()
+    ; Any word on the lobby button's row, right of it: Replay, Retry or Next.
+    best := 0
+    for row in right {
+        if row.x>lobby.x+40 && Abs(row.y-lobby.y)<25 && (!best || Abs(row.y-lobby.y)<Abs(best.y-lobby.y))
+            best := row
+    }
+    if !best && rightButton
+        best := {x:800-lobby.x,y:lobby.y}
+    if best
+        return {stage:"replay",result:"",x:best.x,y:best.y,lobby:lobby}
     return EndEmptyScreen()
 }
 
@@ -131,7 +147,7 @@ ReadEndScreen(force := false) {
             rows := ReadOcrRows(240,90,400,150).Clone()
             for row in ReadOcrRows(400,90,565,150)
                 rows.Push(row)
-            screen := ParseEndScreenRows(rows,geometry)
+            screen := ParseEndScreenRows(rows,geometry,kind="replay")
         }
         if screen.stage="none" && (kind="reward" || gEndHandling) && A_TickCount>=gEndRewardOcrQuietUntil {
             screen := ParseEndRewardRows(ReadOcrRows(300,490,500,525))
@@ -242,7 +258,7 @@ TryEndState() {
             exitButton := gQueueMode?{stage:screen.stage,x:screen.lobby.x,y:screen.lobby.y}:screen
             if ClickEndGameButton(exitButton) {
                 gAwaitingLobby := gQueueMode,gAwaitingReplayMap := !gQueueMode
-                Log(gQueueMode?"Endgame: Return to lobby selected. Waiting for lobby Play.":"Endgame: Replay selected. Waiting for the next Vote Start.")
+                Log(gQueueMode?"Endgame: Return to lobby selected. Waiting for lobby Play.":"Endgame: right-hand exit button (Replay/Retry/Next) selected. Waiting for the next Vote Start.")
                 return true
             }
         }

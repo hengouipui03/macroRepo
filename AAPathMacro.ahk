@@ -57,6 +57,7 @@ global gActivityLog := 0
 #Include Learning.ahk
 #Include CardContext.ahk
 #Include QueueMatch.ahk
+#Include GameModes.ahk
 #Include LobbyFlow.ahk
 #Include LearningTests.ahk
 #Include MapNavigation.ahk
@@ -139,7 +140,10 @@ BuildGui() {
     mode := IniRead(UNIT_SETTINGS_FILE,"Macro","mode","Solo")
     gMatchMode := app.AddDropDownList("x61 y81 w96 Choose" (mode="Queue"?2:1),["Solo","Queue"])
     gMatchMode.OnEvent("Change",SaveMatchMode)
-    app.AddText("x170 y84 w265", WINDOW_W " × " WINDOW_H " • automatic overhead camera")
+    app.AddText("x168 y84 w40", "Game")
+    AddGameModeControl(app,"x210 y81 w120")
+    ApplyGameModeLock()
+    app.AddText("x340 y84 w125", WINDOW_W " × " WINDOW_H " • auto camera")
 
     tabs := app.AddTab3("x12 y106 w452 h548", ["Control", "Activity", "Learning", "Cards", "Discord"])
     tabs.UseTab(1)
@@ -306,7 +310,7 @@ ButtonPosition(name, &rx, &ry) {
     if value = "" {
         ; These are only fallback anchors. Learned positions use exact window
         ; pixels in learning.ini and are not replaced by these guesses.
-        defaults := Map("LobbyPlay","88,278","PlayHere","343,319","PortalOpen","253,354","PathToggle","715,21","SettingsGear","21,585","TeleportSpawn","524,366","SettingsClose","585,149","VoteYes","356,102","DefeatNext","320,391","Replay","490,120","UnitPanelClose","276,227")
+        defaults := Map("LobbyPlay","88,278","PickerSummer","283,355","PickerMisty","400,355","EventTowerView","293,474","TowerStart","400,447","PlayHere","343,319","PortalOpen","253,354","PathToggle","715,21","SettingsGear","21,585","TeleportSpawn","524,366","SettingsClose","585,149","VoteYes","356,102","DefeatNext","320,391","Replay","490,120","UnitPanelClose","276,227")
         value := defaults.Has(name) ? defaults[name] : ""
     }
     parts := StrSplit(value, ",")
@@ -915,6 +919,10 @@ TryStartPortal() {
 
 
 HasCardChoice(frame := 0) {
+    global gGameMode
+    ; A mode without cards (Misty Village) never shows a card choice.
+    if IsSet(gGameMode) && IsObject(gGameMode) && !gGameMode.cards
+        return false
     ; The centre card alone signals the entire choice, regardless of hue.
     if !frame
         frame := RefPixels(295,175,510,435)
@@ -1452,21 +1460,27 @@ RunMacro() {
     ; scanned anew below, even when Replay takes us to another map layout.
     ResetMatchState()
     SetPhase("Preparing")
-    Notify("Vote Start detected. Drawing minimap, setting overhead view, then navigating.")
     gMatchReported := false
     ReadMatchConditions()
-    if !EnsureRouteAndSpawn()
-        return ResultOrEndRun(SitOutMatch("Minimap preparation stopped. The Activity tab and minimap-debug.png show the missing signal."),"Minimap preparation stopped and the match was sat out until stopped.")
-    Notify("Following the green minimap route into position.")
-    if !NavigateForPlacement()
-        return ResultOrEndRun(SitOutMatch("Navigation to the placement area failed."),"Navigation to the placement area failed and the match was sat out until stopped.")
+    if GameModeWalksRoute() {
+        Notify("Vote Start detected. Drawing minimap, setting overhead view, then navigating.")
+        if !EnsureRouteAndSpawn()
+            return ResultOrEndRun(SitOutMatch("Minimap preparation stopped. The Activity tab and minimap-debug.png show the missing signal."),"Minimap preparation stopped and the match was sat out until stopped.")
+        Notify("Following the green minimap route into position.")
+        if !NavigateForPlacement()
+            return ResultOrEndRun(SitOutMatch("Navigation to the placement area failed."),"Navigation to the placement area failed and the match was sat out until stopped.")
+    } else {
+        Notify("Vote Start detected. Fixed starting spot: overhead view and P, no walking.")
+        if !PrepareStationarySpot()
+            return ResultOrEndRun(SitOutMatch("Preparation at the fixed starting spot stopped (camera or P)."),"Preparation at the fixed starting spot stopped and the match was sat out until stopped.")
+    }
     if !TryVoteStart() {
         if !gRunning
             return EndRun("Stopped while waiting for the vote to close.")
         return ResultOrEndRun(SitOutMatch("Vote Start stayed open for over a minute after clicking Yes."),"Vote Start stayed open and the match was sat out until stopped.")
     }
     ; If the vote obscured the weather, read the panel once more before buying.
-    if !gMatchWeather && !gMapModel.HasProp("standPoint") {
+    if GameModeWalksRoute() && !gMatchWeather && !gMapModel.HasProp("standPoint") {
         ReadMatchConditions()
         if SandstormWeather() {
             points := MapPlacementCheckpoints(gMapModel)
@@ -1573,7 +1587,8 @@ PrepareRunStart() {
         Notify("Bring Roblox to the foreground before starting.")
         return false
     }
-    gQueueMode := gMatchMode.Text="Queue"
+    ; A mode without Queue (Misty Village) always runs Solo.
+    gQueueMode := ReadGameMode().queue && gMatchMode.Text="Queue"
     gRunning := true
     gUnitPreviewActive := true
     return true
@@ -1593,7 +1608,7 @@ StartMacro(*) {
         return
     gSessionArmed := true
     BeginSessionLog()
-    Notify("Running in " (gQueueMode?"Queue":"Solo") " mode. F7 stops immediately.")
+    Notify("Running " gGameMode.name " in " (gQueueMode?"Queue":"Solo") " mode. F7 stops immediately.")
     SetTimer CheckDisconnect, 3000
     SetTimer RunMacroSafely, -10
 }

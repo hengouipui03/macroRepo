@@ -22,7 +22,7 @@ fixture = r'''
 #Warn All, Off
 global testNow := 10000,gRunning := true,gQueueMode := false,gMatchReported := false
 global scenes := [],sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0
-global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false
+global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0
 try {
     ; No reward: Next goes straight to the chosen exit, even when colours
     ; miss the exit menu or mistake its background for the Next screen.
@@ -44,6 +44,25 @@ try {
         Assert(ClicksAre("reward,reward,next,reward,replay"),"reward/menu click order changed")
         Assert(reports.Length=1 && reports[1]=(result="victory"),"result reporting changed")
     }
+    ; The right-hand exit button is found by position, whatever its word:
+    ; Retry and Next (Misty Village) click the same spot as Replay.
+    for word in ["Retry","Next","Replay"] {
+        Start([Scene("next","next"),Scene("replay","replay","victory",word)])
+        Assert(TryEndState() && ClicksAre("next,replay") && Abs(lastX-490)<0.01,"right-hand " word " was not clicked")
+        Assert(gAwaitingReplayMap && !gAwaitingLobby,"right-hand " word " did not wait for Vote Start")
+    }
+    ; An unread word: the colours confirm a button right of Return to lobby,
+    ; so its mirrored position is clicked...
+    Start([Scene("next","next"),Scene("replay","replay","victory","")])
+    Assert(TryEndState() && ClicksAre("next,replay") && Abs(lastX-480)<0.01,"unread right-hand button was not mirrored")
+    ; ...but never without that colour evidence.
+    Start([Scene("next","next"),Scene("replay","none","victory","")])
+    stopAt := testNow+20000
+    Assert(!TryEndState() && ClicksAre("next"),"right-hand button clicked blind")
+    ; Queue mode still leaves through Return to lobby.
+    Start([Scene("replay","replay","victory","Retry")],true)
+    Assert(TryEndState() && ClicksAre("lobby"),"queue exit changed by the right-hand button")
+
     ; Directly observing the exit menu still uses the configured queue mode.
     Start([Scene("replay","replay")],true)
     Assert(TryEndState() && ClicksAre("lobby"),"direct exit menu was blocked by reward handling")
@@ -69,7 +88,7 @@ try {
     Assert(!EndGameButtonStillVisible("none"),"stopped macro allowed input")
     ResetEndGameFlow()
     Assert(!gEndHandling && !gAwaitingReplayMap && !gAwaitingLobby && !gEndScreenCache,"reset left endgame state behind")
-    FileAppend "PASS: optional/multiple/late rewards, both exits, missed/misclassified exit colours, result reporting, delayed transitions without blind clicks, stale-click recheck, gameplay gate and stop/reset.`n","*","UTF-8"
+    FileAppend "PASS: right-hand exit button by position (Replay/Retry/Next/unread), optional/multiple/late rewards, both exits, missed/misclassified exit colours, result reporting, delayed transitions without blind clicks, stale-click recheck, gameplay gate and stop/reset.`n","*","UTF-8"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message "`n" err.Stack "`n","*","UTF-8"
@@ -79,7 +98,7 @@ Assert(value,message) {
     if !value
         throw Error(message)
 }
-Scene(stage,kind,result := "victory") => {stage:stage,kind:kind,result:result}
+Scene(stage,kind,result := "victory",right := "Replay") => {stage:stage,kind:kind,result:result,right:right}
 Start(sequence,queue := false) {
     global scenes,sceneIndex,clicks,reports,logs,ocrCalls,gRunning,gQueueMode,gMatchReported,testNow,stopAt,changeBeforeClick
     ResetEndGameFlow()
@@ -111,7 +130,7 @@ ReadOcrRows(x1,y1,x2,y2,*) {
     if x1=240 && screen.stage="replay"
         return [Row("Return to lobby",320,120)]
     if x1=400 && screen.stage="replay"
-        return [Row("Replay",490,120)]
+        return screen.right="" ? [] : [Row(screen.right,490,120)]
     if x1=300 && screen.stage="reward"
         return [Row("(Click anywhere to continue)",400,508)]
     if x1=175 && screen.stage="next"
@@ -119,14 +138,15 @@ ReadOcrRows(x1,y1,x2,y2,*) {
     return []
 }
 ClickEndGameButton(screen) {
-    global gRunning,scenes,sceneIndex,clicks,changeBeforeClick
+    global gRunning,scenes,sceneIndex,clicks,changeBeforeClick,lastX
     if changeBeforeClick {
         sceneIndex += 1,changeBeforeClick := false
     }
     if !EndGameButtonStillVisible(screen.stage)
         return false
     if screen.stage="replay"
-        Assert(Abs(screen.y-120)<0.01 && (Abs(screen.x-320)<0.01 || Abs(screen.x-490)<0.01),"exit coordinates changed")
+        Assert(Abs(screen.y-120)<0.01 && (Abs(screen.x-320)<0.01 || Abs(screen.x-490)<0.01 || Abs(screen.x-480)<0.01),"exit coordinates changed")
+    lastX := screen.x
     clicks.Push(screen.stage="replay" && screen.x<400?"lobby":screen.stage)
     if sceneIndex<scenes.Length
         sceneIndex += 1

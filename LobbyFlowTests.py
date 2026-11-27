@@ -12,6 +12,10 @@ global LOBBY_PLAY_CLICK_LIMIT := 2,LOBBY_PLAY_CLICK_FAIL_LIMIT := 3,LOBBY_SAVED_
 global LOBBY_WALK_MS := 10,LOBBY_WALK_GRACE_MS := 5,LOBBY_WALK_ROUND_LIMIT := 3,LOBBY_QUEUE_RETRY_LIMIT := 4
 global LOBBY_PORTAL_ATTEMPT_LIMIT := 3,LOBBY_PORTAL_RETRY_PAUSE_MS := 1,LOBBY_RESTART_LIMIT := 2
 global RECONNECT_CLICK_CADENCE_MS := 50,RECONNECT_GIVE_UP_MS := 600
+global LOBBY_PICKER_WAIT_MS := 7,LOBBY_PICKER_ATTEMPT_LIMIT := 3,LOBBY_NPC_WALK_MS := 12,LOBBY_NPC_POLL_MS := 1
+global LOBBY_DIALOGUE_WAIT_MS := 8,LOBBY_TALK_ATTEMPT_LIMIT := 3,LOBBY_TOWER_ATTEMPT_LIMIT := 3
+global gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
+GameModeApproach() => gGameMode.approach
 """
 common = r"""
 #Requires AutoHotkey v2.0
@@ -60,14 +64,48 @@ global playVisible := true,panelOnClick := 0,panelOnWalk := 0,clicks := 0,waits 
 global clickOk := true,savedClicks := 0,savedOk := true,panelOpen := false,queueResult := 1234,queueCalls := 0
 global portalOk := false,portalClicks := 0,queueRetries := 0
 global findMatch := {x:1,y:1}
+global pickerVisible := false,pickerOnClick := false,pickerOk := true,pickerClicks := 0
+global promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
+global buttons := [],buttonOk := Map()
+HasModePicker() => pickerVisible
+ClickModePickerCard() {
+    global pickerClicks,pickerOk,pickerVisible
+    pickerClicks += 1
+    if pickerOk
+        pickerVisible := false
+    return pickerOk
+}
+HasNpcPrompt() => promptVisible
+HasEventTowerDialogue() => dialogueOpen
+HasTowerStart() => true
+PressGameKey(key) {
+    global ePresses,dialogueOnE,dialogueOpen
+    ePresses += 1
+    if dialogueOnE
+        dialogueOpen := true
+    return true
+}
+ButtonsAre(expected) {
+    global buttons
+    actual := ""
+    for name in buttons
+        actual .= (actual=""?"":",") name
+    return actual=expected
+}
 HasMatchmakingPanel() => panelOpen
 ReadVisibleFindMatch() => panelOpen ? findMatch : false
 ReadVisibleLobbyPlay() => playVisible ? {x:5,y:5} : false
 LobbyPlayAt(x,y) => true
 HasOpenPortal() => true
 WaitFor(test,timeoutMs,pollMs := 80) {
-    global gRunning,waits,panelOnWalk,walks,panelOpen
+    global gRunning,waits,panelOnWalk,walks,panelOpen,npcWalks,promptOnWalk,promptVisible
     waits += 1
+    if timeoutMs=LOBBY_NPC_WALK_MS {
+        npcWalks += 1
+        if promptOnWalk && npcWalks>=promptOnWalk
+            promptVisible := true
+        return gRunning && test.Call()
+    }
     if timeoutMs=LOBBY_WALK_MS || timeoutMs=LOBBY_WALK_GRACE_MS {
         if timeoutMs=LOBBY_WALK_MS {
             walks += 1
@@ -79,10 +117,12 @@ WaitFor(test,timeoutMs,pollMs := 80) {
     return gRunning && test.Call()
 }
 ClickRef(x,y,stillValid := 0) {
-    global clicks,clickOk,panelOnClick,panelOpen
+    global clicks,clickOk,panelOnClick,panelOpen,pickerOnClick,pickerVisible
     if !clickOk
         return false
     clicks += 1
+    if pickerOnClick
+        pickerVisible := true
     if panelOnClick && clicks>=panelOnClick
         panelOpen := true
     return true
@@ -106,9 +146,13 @@ StartQueueMatch(find) {
     return queueCalls<=queueRetries ? "retry" : queueResult
 }
 ClickButton(name,delay := -1,confirm := 0) {
-    global portalOk,portalClicks
-    portalClicks += 1
-    return portalOk
+    global portalOk,portalClicks,buttons,buttonOk
+    if name="PlayHere" || name="PortalOpen" {
+        portalClicks += 1
+        return portalOk
+    }
+    buttons.Push(name)
+    return buttonOk.Has(name) ? buttonOk[name] : true
 }
 TryStartPortal() => true
 EndRun(reason) {
@@ -124,6 +168,14 @@ Reset(queue := true) {
     playVisible := true,panelOnClick := 0,panelOnWalk := 0,clicks := 0,waits := 0,walks := 0,wDown := 0,wUp := 0
     clickOk := true,savedClicks := 0,savedOk := true,panelOpen := false,queueResult := 1234,queueCalls := 0
     portalOk := false,portalClicks := 0,queueRetries := 0
+    pickerVisible := false,pickerOnClick := false,pickerOk := true,pickerClicks := 0
+    promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
+    buttons := [],buttonOk := Map()
+    gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
+}
+Misty() {
+    global gGameMode
+    gGameMode := {name:"Misty Village",approach:"npc",picker:"PickerMisty"}
 }
 try {
     ; Normal start: two verified Play clicks (the panel is closed), a walk, then the queue.
@@ -191,10 +243,42 @@ try {
     Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: Play Here / Open portal"),"portal reason")
     Assert(portalClicks=LOBBY_PORTAL_ATTEMPT_LIMIT*(LOBBY_RESTART_LIMIT+1),"portal attempts " portalClicks)  ; PlayHere fails first, so one click per attempt
 
+    ; Summer with the picker: one Play click opens it, the card closes it, then the old walk.
+    Reset(false),pickerOnClick := true,panelOnWalk := 1,portalOk := true
+    Assert(TryStartFromLobby()=true && clicks=1 && pickerClicks=1 && walks=1 && npcWalks=0 && portalClicks=2,"summer picker: clicks=" clicks " picker=" pickerClicks " walks=" walks)
+    ; Queue mode also goes picker -> walk -> queue.
+    Reset(true),pickerOnClick := true,panelOnWalk := 1
+    Assert(TryStartFromLobby()=1234 && clicks=1 && pickerClicks=1 && walks=1,"summer queue picker")
+
+    ; Misty Village: picker -> W until [E] Flutter -> E -> View Event Tower -> tower Start -> portal.
+    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,portalOk := true
+    Assert(TryStartFromLobby()=true && !ends.Length,"misty start failed: " (ends.Length?ends[1]:""))
+    Assert(clicks=1 && pickerClicks=1 && npcWalks=1 && walks=0 && ePresses=1 && wDown=1 && wUp=1,"misty counts: clicks=" clicks " npc=" npcWalks " e=" ePresses)
+    Assert(ButtonsAre("EventTowerView,TowerStart") && portalClicks=2,"misty button order")
+    ; An already open dialogue is not toggled with another E.
+    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,portalOk := true,dialogueOpen := true
+    Assert(TryStartFromLobby()=true && ePresses=0,"open dialogue pressed E again")
+    ; Misty without the picker cannot walk anywhere: capped Play clicks, then restart, then EndRun.
+    Reset(false),Misty()
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: open the game mode picker") && walks=0 && npcWalks=0,"misty without picker: " (ends.Length?ends[1]:""))
+    ; The prompt never shows: bounded W holds, W always released.
+    Reset(false),Misty(),pickerOnClick := true
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: walk to the event NPC"),"npc walk reason")
+    Assert(npcWalks=LOBBY_WALK_ROUND_LIMIT*(LOBBY_RESTART_LIMIT+1) && wDown=npcWalks && wUp=wDown,"npc walk counts " npcWalks "/" wDown "/" wUp)
+    ; E never opens the dialogue: bounded attempts.
+    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,dialogueOnE := false
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: open the event tower from the NPC"),"talk reason")
+    ; Tower Start never opens Play Here.
+    Reset(false),Misty(),pickerOnClick := true,promptOnWalk := 1,buttonOk := Map("TowerStart",false)
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: tower panel Start"),"tower reason")
+    ; The picker card never takes: bounded attempts.
+    Reset(false),pickerOnClick := true,pickerOk := false
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: pick Summer"),"picker reason")
+
     ; Stopped (F7): returns false, no restart, no EndRun from here.
     Reset(),playVisible := false,gRunning := false
     Assert(TryStartFromLobby()=false && !ends.Length && !InStr(Joined(),"restarting"),"stopped run kept restarting")
-    FileAppend "PASS: lobby stages are bounded; each give-up logs its stage, restarts from Play, then EndRun; a verified click is not repeated; fallback behind its constant.`n","*","UTF-8"
+    FileAppend "PASS: game mode picker (Summer walk / Misty NPC, E, View Event Tower, tower Start), lobby stages are bounded; each give-up logs its stage, restarts from Play, then EndRun; a verified click is not repeated; fallback behind its constant.`n","*","UTF-8"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message "`n" err.Stack "`nLOG:`n" Joined() "`n","*","UTF-8"
