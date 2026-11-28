@@ -300,6 +300,15 @@ positions and priority rules as other placements.
 
 ## Recorded placements and upgrades
 
+Upgrades go by priority group: every unit of the highest unfinished priority is
+upgraded together, and the next priority starts only when that whole group is
+done. A unit with a MAX target (99) uses the game's auto upgrade: the macro
+clicks its tile, presses T in the side panel, checks that the panel reads
+"Auto: On" (purple), closes the panel and then only watches the tile for Max.
+T is never pressed twice for a unit in a match (it is a toggle). If Auto cannot
+be confirmed after three tries, that unit falls back to the Upg clicks below.
+Targets below MAX always use the Upg clicks.
+
 Upgrades are read and clicked on the unit's tile in the F manager; the side
 panel's UPG heading and R are no longer used. Lit bar segments under the tile
 (bright green or yellow; a dark body, with or without a white outline, is not done) are the

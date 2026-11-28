@@ -135,7 +135,8 @@ Each tile is read by vision (`unitmanager`): bright bar segments are done (green
 
 ## 4. Upgrades
 
-- **Queue:** unfinished recorded units, lowest priority number first, ties by purchase number (`UpgradeQueue`). Each watch-loop pass works only on the head of the queue (`UpgradePriorityPass`). **Strict priority:** a lower priority is never upgraded while a higher one is unfinished, even while the head is paused.
+- **Queue:** unfinished recorded units, lowest priority number first, ties by purchase number (`UpgradeQueue`). Each watch-loop pass works on **every unit of the highest unfinished priority** together (`UpgradePriorityPass`). **Priority groups:** a lower priority is never upgraded while any unit of a higher one is unfinished, even while one is paused.
+- **Auto upgrade (MAX targets):** a unit with target 99 is switched to the game's own auto upgrade: its tile portrait opens the side panel, **T** toggles Auto, and the panel must then read **"Auto: On"** (purple; grey = Off, `AutoUpgradeState`). T is pressed only when the panel reads Off and never again once On was seen this match, since T is a toggle. The tile is then only read every `AUTO_UPGRADE_WATCH_MS` (1.5 s) for Max; nothing is clicked. If Auto cannot be read On after `AUTO_UPGRADE_ATTEMPT_LIMIT` (3) tries, that unit falls back to Upg clicks. Targets below MAX always use Upg clicks (`EnsureAutoUpgrade`).
 - **Everything happens on the unit's manager tile** (`UpgradeOnceAction`). The side panel's UPG heading, OCR and R are no longer used.
 - **When the tile cannot be found:**
   - `card` → choose the card (the manager is closed for it, then reopened), then find **the same** unit again. Nothing is deferred.

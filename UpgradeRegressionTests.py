@@ -22,7 +22,7 @@ def function(file, name):
 names = ["UpgradeQueue", "ResetUpgradeSelection", "ResetUpgradeTracking",
          "RefreshRecordedUpgradeTarget", "UpgradePriorityPass", "DeferUnitUpgrade",
          "UpgradeOnce", "UpgradeWarning", "PortraitDistance", "SlotDisplayName",
-         "TileIdentityMismatch", "StableTileRead", "UpgradeOnceAction"]
+         "TileIdentityMismatch", "StableTileRead", "UpgradeOnceAction", "EnsureAutoUpgrade", "AutoUpgradeMiss"]
 logic = "\n\n".join(function("PlacedUnits.ahk", name) for name in names)
 logic += "\n" + function("Learning.ahk", "NormalizeWords")
 for name in ["ResetPathLight", "PathLightOn", "PathLightAction", "VariantShowsLitPath", "RecordLitPathSeen", "ReadLitPath",
@@ -67,6 +67,8 @@ global moveCalls := 0,shiftReads := 0,trackingOkay := true,cameraShifts := [{dx:
 global gPlacementRelocateRetryAt := 0,PLACEMENT_FAILURE_LIMIT := 5,gConsecutivePlacementFailures := 0
 global relocationSceneOkay := true,rememberOkay := true,scaleMovement := false,lastDuration := 120,lastMovementKey := ""
 global gMapModel := 0,gMoveKeys := 0,MAP_GRID := 96,baseRoute := [101,102,103,104]
+global autoMode := false,autoPanel := true,autoStates := Map(),tPresses := 0,tWorks := true,lastLocated := 0
+global AUTO_UPGRADE_ATTEMPT_LIMIT := 3,AUTO_UPGRADE_WATCH_MS := 1500
 global navWalkMs := 0,RELOCATION_TELEPORT_MS := 20000,gRelocationWalkMs := 0,gRelocationWalkTarget := 0,gRelocationTeleports := 0,gMovementCardTotalMs := 0,teleports := 0
 
 try {
@@ -227,6 +229,44 @@ try {
     UpgradePriorityPass()
     Assert(clicks=1,"a slightly different portrait of the right unit was refused")
     sigs := Map(),gSlotPortraits := Map()
+
+    ; Auto upgrade: same-priority MAX units are switched on (T once, then the
+    ; panel reads "Auto: On"), never clicked, and complete on Max; the next
+    ; priority waits for the whole group.
+    autoMode := true,autoStates := Map(),tPresses := 0,tWorks := true,clicks := 0,maxed := Map()
+    a := Unit(1,99),b := Unit(2,99),c := Unit(3,99),b.priority := 1,c.priority := 2
+    gPlacements := [a,b,c],levels[1] := 0,levels[2] := 0,levels[3] := 0
+    ResetUpgradeSelection()
+    Loop 6 {
+        UpgradePriorityPass()
+        testNow += 700
+    }
+    Assert(a.HasProp("autoOn") && a.autoOn && b.HasProp("autoOn") && b.autoOn && !c.HasProp("autoOn") && tPresses=2 && clicks=0,"same-priority auto upgrade: T presses " tPresses ", clicks " clicks)
+    maxed[1] := true,maxed[2] := true,levels[1] := 8,levels[2] := 8
+    Loop 8 {
+        UpgradePriorityPass()
+        testNow += 900
+    }
+    Assert(a.complete && b.complete && c.HasProp("autoOn") && c.autoOn && tPresses=3 && clicks=0,"auto group did not complete on Max and hand over to the next priority")
+    ; Auto already on: T is never pressed (it would switch it off).
+    a := Unit(1,99),gPlacements := [a],autoStates := Map(1,"on"),tPresses := 0,maxed := Map(),levels[1] := 0
+    UpgradePriorityPass()
+    Assert(a.autoOn && tPresses=0,"auto already on was toggled with T")
+    ; A finite target in the same priority group keeps its Upg clicks.
+    a := Unit(1,99),b := Unit(2,3),b.priority := 1,gPlacements := [a,b],autoStates := Map(),levels[1] := 0,levels[2] := 0,clicks := 0
+    Loop 10 {
+        UpgradePriorityPass()
+        testNow += 2100
+    }
+    Assert(a.autoOn && b.complete && levels[2]=3 && clicks>=3,"finite target beside an auto unit was not clicked to its target")
+    ; T that never takes: bounded tries, then the unit falls back to Upg clicks.
+    a := Unit(1,99),gPlacements := [a],autoStates := Map(),tPresses := 0,tWorks := false,clicks := 0,levels[1] := 0
+    Loop 8 {
+        UpgradePriorityPass()
+        testNow += 1100
+    }
+    Assert(a.HasProp("autoFailed") && a.autoFailed && tPresses=AUTO_UPGRADE_ATTEMPT_LIMIT && clicks>=1,"failed auto upgrade: T presses " tPresses ", clicks " clicks)
+    autoMode := false,tWorks := true,maxed := Map()
 
     ; P must end up ON (lit path first, red overlay as fallback). Discovered
     ; once; later calls use the exact saved coordinate. Never stops the macro.
@@ -400,7 +440,7 @@ try {
     Assert(result="complete" && placeTries=YEN_WAIT_ROUND_LIMIT && gSlotCaps.Has(1),"a Yen wait that never ended was not bounded by YEN_WAIT_ROUND_LIMIT (" placeTries " waits, " result ")")
     yenShortMode := false,gSlotCaps := Map()
     ResetPlacementFailureStreak()
-    FileAppend "PASS: manager lookup limit rechecks the record and never skips the unit, bounded build loop; checkpoint 1 then 2 then 3 after five misses; final checkpoint keeps placing; failed travel retains destination; old coordinates do not block manager upgrades; tile upgrades: exact targets, slow bars, Yen waits, grey Max, wrong-portrait refusal, MAX targets keep clicking without a counter, a passing grey frame or one wrong level never completes a unit, escalating back-off; build order kept (same unit retried; only Hill-only without Hill lets later units go first); no duplicate purchases; stop handling.`n","*"
+    FileAppend "PASS: manager lookup limit rechecks the record and never skips the unit, bounded build loop; checkpoint 1 then 2 then 3 after five misses; final checkpoint keeps placing; failed travel retains destination; old coordinates do not block manager upgrades; auto upgrade (same-priority group on T, never toggled twice, Max completes, finite targets still clicked, bounded fallback to clicks), tile upgrades: exact targets, slow bars, Yen waits, grey Max, wrong-portrait refusal, MAX targets keep clicking without a counter, a passing grey frame or one wrong level never completes a unit, escalating back-off; build order kept (same unit retried; only Hill-only without Hill lets later units go first); no duplicate purchases; stop handling.`n","*"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message " (line " err.Line ")`n" err.Stack,"*"
@@ -453,7 +493,8 @@ ActionPause(ms,*) {
     return true
 }
 LocateManagedUnit(id) {
-    global gUnitManagerFailure,pendingLevel,levels,blockReason
+    global gUnitManagerFailure,pendingLevel,levels,blockReason,lastLocated
+    lastLocated := id
     if blockedUnit=id {
         gUnitManagerFailure := blockReason
         return false
@@ -569,7 +610,17 @@ PlacementClickRef(x,y,guard := false,purchase := 0) {
 }
 RecoverPendingPlacement(*) => false
 WaitFor(*) => false
-WaitForUnitPanel(*) => false
+WaitForUnitPanel(*) => autoMode && autoPanel
+AutoUpgradeAvailable(item) => autoMode && item.target=99 && !(item.HasProp("autoFailed") && item.autoFailed)
+ClickManagerPoint(*) => true
+AutoUpgradeState() => autoStates.Has(lastLocated)?autoStates[lastLocated]:"off"
+PressGameKey(key) {
+    global tPresses,autoStates,lastLocated
+    tPresses += 1
+    if tWorks
+        autoStates[lastLocated] := AutoUpgradeState()="on"?"off":"on"
+    return true
+}
 FinishPlacement(*) => true
 CountSlotPlacements(slot) {
     count := 0

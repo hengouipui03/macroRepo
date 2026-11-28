@@ -6,6 +6,10 @@ global gUpgradeSelectedId := 0
 ; unreachable. A tile the manager lookup cannot find is never given up: the
 ; record is checked against the F manager instead (RecheckRecordForLookup).
 global UPGRADE_DEFER_LIMIT := 40
+; Auto upgrade (the side panel's T toggle) for MAX targets: attempts to read
+; "Auto: On" before the unit falls back to Upg clicks, and how often a unit on
+; auto has its tile read for Max.
+global AUTO_UPGRADE_ATTEMPT_LIMIT := 3,AUTO_UPGRADE_WATCH_MS := 1500
 ; Portrait signatures closer than this are the same unit (manager tiles).
 global PORTRAIT_SAME_LIMIT := 40
 ; Slot -> portrait signature, learned only from manager scans that agreed
@@ -187,11 +191,85 @@ UpgradePriorityPass() {
     global gRunning,gPlacements
     for item in gPlacements
         RefreshRecordedUpgradeTarget(item)
-    ; Strict priority: always the highest-priority unfinished unit, even while
-    ; it is paused after a failed read. Lower priorities wait for it.
+    ; Priority groups: every unfinished unit of the highest unfinished priority
+    ; is upgraded together (MAX targets on auto, finite targets by Upg
+    ; clicks), even while one is paused after a failed read. Lower priorities
+    ; wait until the whole group is done.
     queue := UpgradeQueue()
-    if gRunning && queue.Length
-        UpgradeOnce(queue[1])
+    if !queue.Length
+        return
+    top := queue[1].priority
+    for item in queue {
+        if !gRunning || item.priority!=top
+            break
+        UpgradeOnce(item)
+    }
+}
+
+; MAX targets use the game's auto upgrade, unless it could not be switched on.
+AutoUpgradeAvailable(item) => item.target=99 && !(item.HasProp("autoFailed") && item.autoFailed)
+
+; The side panel's Auto button: purple "Auto: On", grey "Auto: Off". The box
+; follows the panel's learned header.
+AutoUpgradeState() {
+    if !HasUnitPanel()
+        return "closed"
+    header := UnitPanelRegion("header"),dx := header[1]-137,dy := header[2]-210
+    x1 := 125+dx,y1 := 320+dy,x2 := 198+dx,y2 := 352+dy
+    frame := RefPixels(x1,y1,x2,y2)
+    if !frame.valid
+        return "unknown"
+    return UnitPanelColourHits(frame,x1,y1,x2,y2,IsAutoOnPurple)>=15?"on":"off"
+}
+
+IsAutoOnPurple(color) {
+    RGB(color,&r,&g,&b)
+    return b>=130 && r>=110 && b-g>=40 && r-g>=15
+}
+
+; Switch a MAX target to auto upgrade once: its tile portrait opens the side
+; panel, T toggles Auto, and the panel must read "Auto: On" afterwards. T is a
+; toggle, so it is pressed only when the panel reads Off, and never again once
+; On was seen this match. Then the tile is only watched for Max.
+EnsureAutoUpgrade(item,entry) {
+    global AUTO_UPGRADE_WATCH_MS
+    if item.HasProp("autoOn") && item.autoOn {
+        item.upgradeRetryAt := A_TickCount+AUTO_UPGRADE_WATCH_MS
+        return false
+    }
+    if HasCardChoice() {
+        ClearCardChoice()
+        return false
+    }
+    if !ClickManagerPoint(entry.x,entry.y) || !WaitForUnitPanel(700,false)
+        return AutoUpgradeMiss(item,"the side panel did not open from the tile")
+    state := AutoUpgradeState()
+    if state="off" {
+        if !PressGameKey("t")
+            return false
+        WaitFor(() => AutoUpgradeState()="on",1000,100)
+        state := AutoUpgradeState()
+    }
+    if state!="on"
+        return AutoUpgradeMiss(item,"Auto did not read On after T (" state ")")
+    item.autoOn := true,item.autoMisses := 0
+    Log("#" item.id " " item.name ": auto upgrade on (T); watching the tile for Max.")
+    CloseUnitPanel()
+    item.upgradeRetryAt := A_TickCount+AUTO_UPGRADE_WATCH_MS
+    return true
+}
+
+AutoUpgradeMiss(item,why) {
+    global AUTO_UPGRADE_ATTEMPT_LIMIT
+    item.autoMisses := (item.HasProp("autoMisses")?item.autoMisses:0)+1
+    CloseUnitPanel()
+    if item.autoMisses>=AUTO_UPGRADE_ATTEMPT_LIMIT {
+        item.autoFailed := true
+        Log("#" item.id " " item.name ": " why " (" item.autoMisses " tries); upgrading it with Upg clicks instead.")
+    } else
+        UpgradeWarning(item,why "; trying again.")
+    item.upgradeRetryAt := A_TickCount+1000
+    return false
 }
 
 ; Evidence for a tile that could not be used: the client area exactly as it
@@ -382,11 +460,12 @@ UpgradeOnceAction(item) {
         }
         return DeferUnitUpgrade(item,"the purchase list and the unit manager disagree about this tile. No upgrade clicked.",false)
     }
-    level := entry.filled,finite := item.target!=99
+    level := entry.filled,finite := item.target!=99,useAuto := AutoUpgradeAvailable(item)
     ; A dimmed Upg button means not enough Yen: nothing to buy yet, so wait on
     ; this unit without counting a failed read or clicking.
     poor := entry.HasProp("afford") && entry.afford=0 && !entry.maxed
-    if poor && level<0 {
+    ; Auto upgrade is switched on whatever the Yen: the game buys when it can.
+    if poor && level<0 && !useAuto {
         item.upgradeUnreadCount := 0
         UpgradeWarning(item,"waiting for Yen (Upg button dimmed).")
         ; The side unit panel (opened by the Upg click) is not used while
@@ -459,6 +538,9 @@ UpgradeOnceAction(item) {
             Log("All recorded units have reached their upgrade targets.")
         return true
     }
+    ; MAX targets: the game upgrades them (auto, T); nothing is clicked here.
+    if useAuto
+        return EnsureAutoUpgrade(item,entry)
     if item.lastClickAt && A_TickCount-item.lastClickAt<(finite?2000:300)
         return false
     if poor {
