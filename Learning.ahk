@@ -17,7 +17,7 @@ global gCardHandling := false,gCardAction := "",gCardPollAt := 0,gCardInterruptE
 BuildLearningTab(app) {
     global gLearnButton, gTeachCard, gTeachKind, gTeachStat
     app.AddText("x28 y143 w410", "Static buttons: select a name, hover it in Roblox, press F10.")
-    gLearnButton := app.AddDropDownList("x28 y174 w220 Choose1 c20212D BackgroundFFFFFF", ["LobbyPlay", "PickerSummer", "PickerMisty", "EventTowerView", "TowerStart", "PlayHere", "FindMatch", "PortalOpen", "PortalStart", "PathToggle", "SettingsGear", "TeleportSpawn", "SettingsClose", "VoteYes", "DefeatNext", "Replay", "UnitPanelClose"])
+    gLearnButton := app.AddDropDownList("x28 y174 w220 Choose1 c20212D BackgroundFFFFFF", ["LobbyPlay", "PickerSummer", "PickerMisty", "EventTowerView", "TowerStart", "StagesDay", "StagesNight", "StageSelect", "PlayHere", "FindMatch", "PortalOpen", "PortalStart", "PathToggle", "SettingsGear", "TeleportSpawn", "SettingsClose", "VoteYes", "DefeatNext", "Replay", "UnitPanelClose"])
     app.AddText("x28 y211 w405 h58", "F10 saves pixels relative to the Roblox application window, including its title bar. Moving Roblox does not change the saved point. Different window sizes have separate records.")
     app.AddText("x28 y285 w405", "Teach an unreadable card once while its choice is visible:")
     gTeachCard := app.AddDropDownList("x28 y315 w92 Choose1 c20212D BackgroundFFFFFF", ["Card 1", "Card 2", "Card 3"])
@@ -115,6 +115,9 @@ ButtonLabels(name) {
         case "PickerMisty": return ["misty village", "misty"]
         case "EventTowerView": return ["view event tower", "view event"]
         case "TowerStart": return ["start"]
+        case "StagesDay": return ["day stages", "day"]
+        case "StagesNight": return ["night stages", "night"]
+        case "StageSelect": return ["select"]
         case "PlayHere": return ["play here"]
         case "FindMatch": return ["find match"]
         case "PortalOpen": return ["open"]
@@ -134,6 +137,11 @@ ButtonRegion(name) {
         case "PickerSummer", "PickerMisty": return [150, 250, 650, 400]
         case "EventTowerView": return [150, 440, 650, 505]
         case "TowerStart": return [300, 415, 500, 480]
+        ; Day and Night cards side by side; each region holds one card only,
+        ; so "and night" on the Day card is never taken for Night Stages.
+        case "StagesDay": return [285, 330, 395, 385]
+        case "StagesNight": return [400, 330, 515, 385]
+        case "StageSelect": return [330, 415, 470, 470]
         case "FindMatch": return [395, 260, 535, 395]
         case "PathToggle": return [590, 0, 795, 55]
         case "VoteYes": return [280, 60, 500, 145]
@@ -156,7 +164,7 @@ NormalizeWords(text) {
 ; Labels that share an OCR line with other text: the picker's three card names
 ; and the NPC dialogue's three choices sit on one line, so the line centre is
 ; another option. These are matched word by word and clicked on their words.
-ButtonMatchesWords(name) => name = "PickerSummer" || name = "PickerMisty" || name = "EventTowerView"
+ButtonMatchesWords(name) => name = "PickerSummer" || name = "PickerMisty" || name = "EventTowerView" || name = "StagesDay" || name = "StagesNight"
 
 ; The first run of consecutive OCR words on one line that spells a label; the
 ; centre of those words in application-window pixels, or false.
@@ -1116,7 +1124,8 @@ PreparePlacementMemory() {
     global LEARNING_FILE, gPlacementProfile, gMapKey
     gPlacementProfile := "", gMapKey := ""
     global gMapModel,gCameraOverheadReady
-    if !gMapModel || !gMapModel.player || !gCameraOverheadReady
+    ; Modes whose spawn shifts a little each match place from the screen only.
+    if !gMapModel || !gMapModel.player || !gCameraOverheadReady || !GameModeUsesLayouts()
         return
     geometry := WindowGeometry()
     if !geometry

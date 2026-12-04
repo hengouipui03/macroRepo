@@ -35,7 +35,8 @@ BeginPlacementRun() {
 PlacementLayoutKey() {
     global gMapModel,gCameraOverheadReady,gRunViewMoved
     geometry := WindowGeometry()
-    if gRunViewMoved || !gMapModel || gMapModel.id="" || !geometry || !gCameraOverheadReady
+    ; Modes whose spawn shifts a little each match place from the screen only.
+    if gRunViewMoved || !gMapModel || gMapModel.id="" || !geometry || !gCameraOverheadReady || !GameModeUsesLayouts()
         return ""
     return "layout." gMapModel.id "." geometry.w "x" geometry.h "." geometry.dpi "." gCameraOverheadReady
 }

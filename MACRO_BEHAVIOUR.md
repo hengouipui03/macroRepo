@@ -74,7 +74,8 @@ Each module owns one thing. A change goes into the module that owns the concern;
 F6 → StartMacro → RunMacro (loops on "replay" and "restart")
   ├─ phase Lobby                    F is forbidden outside the Upgrading phase
   ├─ Lobby: Play → picker card → (Summer) hold W → Play Here → Open → Start   (TryStartFromLobby, staged and bounded, see §7a)
-  │         (Misty Village) hold W until [E] Flutter → E → [View Event Tower] → tower Start → Play Here → Open → Start
+  │         (Misty Village Solo) hold W until [E] Flutter → E → [View Event Tower] → tower Start → Play Here → Open → Start
+  │         (Misty Village Queue) hold D until the Stages popup → Night Stages (open, ≥3 min left) else Day Stages → Select → Find Match
   ├─ Wait for Vote Start (45 s); on timeout → RecoverVoteStart
   ├─ ResetMatchState + phase Preparing   every module's per-match state is cleared here, once
   ├─ EnsureRouteAndSpawn            minimap → P lit (EnsurePathLight "vote") → overhead camera → find player → 3 checkpoints

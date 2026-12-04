@@ -1438,6 +1438,10 @@ PlaceUnitAction(unit) {
     points := FindPlacementCandidates(false)
     if !points.Length && gPlacementLine.Length
         points := FindPlacementCandidates(true)
+    ; Misty Village: no spot left near the junction (another player's units):
+    ; carry on along any lit path in view.
+    if !points.Length && ReleasePlacementJunction("no free spot left near the white/magenta junction")
+        points := FindPlacementCandidates(true)
     if !points.Length {
         Log(unit.name ": no untried local path-side spots; rescans will avoid this game's rejected coordinates.")
         return false

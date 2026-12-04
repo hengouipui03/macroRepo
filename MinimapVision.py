@@ -594,6 +594,9 @@ class World:
         # Misty Village placement starts where the white meets the magenta.
         self.palette = "lime"
         self.anchor = self.anchor_up = None
+        # "pathanchor off": the junction's spots are used up (multiplayer), so
+        # lines start beside the player again; "worldreset" turns it back on.
+        self.anchor_enabled = True
         # The path view read from the red overlay (pathview) and every red
         # no-place area in it; kept until the next read or match.
         self.view_area = None
@@ -604,7 +607,14 @@ class World:
         self.yellow_path = False
         self.view_area = self.blocked = None
         self.anchor = self.anchor_up = None
+        self.anchor_enabled = True
         return {"reset": 1}
+
+    def path_anchor(self, state):
+        """Start placement lines at the Misty junction ("on") or beside the
+        player along any lit path ("off")."""
+        self.anchor_enabled = state != "off"
+        return {"anchor": int(self.anchor_enabled)}
 
     def path_palette(self, name):
         """Set the path colours for the session's game mode (see __init__)."""
@@ -1267,8 +1277,9 @@ class World:
         # in Misty Village the white/magenta junction. There, without a route
         # direction from AHK, the lanes run toward the white chevrons (front)
         # and along the magenta (behind), nearest the junction first.
-        ox, oy = self.anchor if self.anchor is not None else (cx, cy)
-        if self.anchor is not None and not (float(ux) or float(uy)):
+        anchor = self.anchor if self.anchor_enabled else None
+        ox, oy = anchor if anchor is not None else (cx, cy)
+        if anchor is not None and not (float(ux) or float(uy)):
             ux, uy = self.anchor_up
         gap = max(2, int(round(12.0 / sx)))
         kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (gap * 2 + 1, gap * 2 + 1))
@@ -1385,7 +1396,7 @@ class World:
                 return None
             reply = {"count": len(line), "front": len(front), "points": ";".join("%d,%d" % (x * 2, y * 2) for x, y in line),
                      "player": "%d,%d" % (cx * 2, cy * 2), "up": "%.4f,%.4f" % (ux, uy)}
-            if self.anchor is not None:
+            if anchor is not None:
                 reply["origin"] = "%d,%d" % (ox * 2, oy * 2)
             reply.update(self.placement_geometry(line))
             return reply
@@ -1623,7 +1634,7 @@ def main():
     world = World(vision)
     commands = {"ping": vision.ping, "load": vision.load, "box": vision.use_box, "locate": vision.locate,
                 "scan": vision.scan, "mark": vision.mark, "moved": vision.moved, "track": vision.track,
-                "debug": vision.debug, "loadworld": world.load, "worldreset": world.reset, "pathpalette": world.path_palette, "pathview": world.path_view, "pathdebug": world.path_debug, "pathviewclear": world.clear_view, "pathfaildebug": world.path_fail_debug, "toolbar": world.toolbar, "toolbarfixed": world.toolbar_fixed, "world": world.world,
+                "debug": vision.debug, "loadworld": world.load, "worldreset": world.reset, "pathpalette": world.path_palette, "pathanchor": world.path_anchor, "pathview": world.path_view, "pathdebug": world.path_debug, "pathviewclear": world.clear_view, "pathfaildebug": world.path_fail_debug, "toolbar": world.toolbar, "toolbarfixed": world.toolbar_fixed, "world": world.world,
                 "follow": world.follow, "beside": world.beside, "placementline": world.placement_line, "placementneighbours": world.placement_neighbours, "hillspots": world.hill_spots, "validateplacements": world.validate_placements, "placementvalid": world.placement_valid, "onpath": world.onpath, "worlddebug": world.debug,
                 "relocation": world.relocation, "rememberview": world.remember_view, "viewshift": world.view_shift,
                 "unitmanager": world.unit_manager, "cardboxes": world.card_boxes,

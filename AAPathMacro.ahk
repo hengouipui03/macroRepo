@@ -310,7 +310,7 @@ ButtonPosition(name, &rx, &ry) {
     if value = "" {
         ; These are only fallback anchors. Learned positions use exact window
         ; pixels in learning.ini and are not replaced by these guesses.
-        defaults := Map("LobbyPlay","88,278","PickerSummer","283,355","PickerMisty","400,355","EventTowerView","293,474","TowerStart","400,447","PlayHere","343,319","PortalOpen","253,354","PathToggle","715,21","SettingsGear","21,585","TeleportSpawn","524,366","SettingsClose","585,149","VoteYes","356,102","DefeatNext","320,391","Replay","490,120","UnitPanelClose","276,227")
+        defaults := Map("LobbyPlay","88,278","PickerSummer","283,355","PickerMisty","400,355","EventTowerView","293,474","TowerStart","400,447","StagesDay","341,354","StagesNight","459,354","StageSelect","400,440","PlayHere","343,319","PortalOpen","253,354","PathToggle","715,21","SettingsGear","21,585","TeleportSpawn","524,366","SettingsClose","585,149","VoteYes","356,102","DefeatNext","320,391","Replay","490,120","UnitPanelClose","276,227")
         value := defaults.Has(name) ? defaults[name] : ""
     }
     parts := StrSplit(value, ",")

@@ -30,7 +30,16 @@ clicks the mode's card, read by OCR (PickerSummer / PickerMisty, teachable with 
 Summer: Play -> picker card -> hold W until Play Here appears -> release W ->
 Play Here -> Open -> Start -> wait for Vote Start.
 
-Misty Village (Solo only; the Solo/Queue dropdown is locked to Solo): Play ->
+Misty Village Queue: Play -> picker card -> hold D until the "Misty Village
+Stages" popup appears -> Night Stages while it is open ("Dawn breaks in mm:ss"
+with at least 3 minutes left), otherwise Day Stages ("Night falls in ..." or an
+unreadable card) -> green Select -> Find Match -> the usual queue. At the end
+it returns to the lobby and queues again, re-checking Night/Day each time.
+In both modes Misty Village places from the screen only (no saved spots, since
+the spawn shifts a little), and once the junction's spots are used up or keep
+failing (another player's units) it places along any lit path in view.
+
+Misty Village Solo: Play ->
 picker card -> walk W until the "[E] Flutter" prompt appears -> E ->
 [View Event Tower] -> the tower panel's Start -> Play Here -> Open -> Start ->
 wait for Vote Start. The walk taps W (250 ms) with a prompt read after each tap,

@@ -55,7 +55,8 @@ LobbyPlayAt(x,y) {
 
 ; One loop with explicit stages:
 ;   play -> picker -> walk -> panel -> (queue | portal)            (Summer)
-;   play -> picker -> npc -> talk -> tower -> portal               (Misty Village)
+;   play -> picker -> npc -> talk -> tower -> portal               (Misty Village, Solo)
+;   play -> picker -> stagewalk -> stages -> select -> panel       (Misty Village, Queue)
 ; The picker card and the approach come from the game mode profile (GameModes.ahk).
 ; Returns the submit time (Queue mode), true (Solo mode) or false (stopped, or
 ; the run was ended here after the restart limit; EndRun has logged why).
@@ -66,14 +67,15 @@ TryStartFromLobby(afterReturnToLobby := false) {
     global LOBBY_PORTAL_ATTEMPT_LIMIT,LOBBY_PORTAL_RETRY_PAUSE_MS,LOBBY_RESTART_LIMIT
     global LOBBY_PICKER_WAIT_MS,LOBBY_PICKER_ATTEMPT_LIMIT,LOBBY_NPC_WALK_MS
     global LOBBY_DIALOGUE_WAIT_MS,LOBBY_TALK_ATTEMPT_LIMIT,LOBBY_TOWER_ATTEMPT_LIMIT
+    global LOBBY_STAGES_WALK_MS,LOBBY_STAGE_ATTEMPT_LIMIT
     play := 0,findMatch := 0
     playWaitMs := afterReturnToLobby ? LOBBY_PLAY_WAIT_AFTER_RETURN_MS : LOBBY_PLAY_WAIT_MS
     panelReady := gQueueMode ? () => (findMatch := ReadVisibleFindMatch()) : HasMatchmakingPanel
     restarts := 0,stage := "play"
     playClicks := 0,playClickFails := 0,walkRounds := 0,queueTries := 0,portalTries := 0
-    pickerTries := 0,talkTries := 0,towerTries := 0
+    pickerTries := 0,talkTries := 0,towerTries := 0,stageTries := 0,selectTries := 0
     ; Without the picker (older UI) only the panel walk can follow Play.
-    panelApproach := GameModeApproach()="panel"
+    approach := GameModeApproach(),panelApproach := approach="panel"
     while gRunning {
         failed := ""
         switch stage {
@@ -136,7 +138,7 @@ TryStartFromLobby(afterReturnToLobby := false) {
         case "picker":
             pickerTries += 1
             if ClickModePickerCard() {
-                stage := panelApproach ? "walk" : "npc"
+                stage := panelApproach ? "walk" : approach="stages" ? "stagewalk" : "npc"
                 continue
             }
             if !gRunning
@@ -187,6 +189,54 @@ TryStartFromLobby(afterReturnToLobby := false) {
                 Log("Lobby: " (opened?"[View Event Tower] did not open the tower panel":"E did not open the NPC dialogue") " (" talkTries "/" LOBBY_TALK_ATTEMPT_LIMIT "); trying again.")
                 if !opened && !HasNpcPrompt()
                     stage := "npc"
+            }
+        case "stagewalk":
+            walkRounds += 1
+            if WalkToStagesPopup() && gRunning
+                stage := "stages"
+            else if gRunning && walkRounds>=LOBBY_WALK_ROUND_LIMIT
+                failed := "walk to the event stages popup (" walkRounds " rounds)"
+            else if gRunning {
+                Log("The stages popup did not appear after " Round(LOBBY_STAGES_WALK_MS/1000) " seconds of holding D; back to lobby Play.")
+                playClicks := 0,playClickFails := 0
+                stage := "play"
+            }
+        case "stages":
+            ; A stage panel already open is used as it is.
+            if HasStageSelect() {
+                stage := "select"
+                continue
+            }
+            stageTries += 1
+            choice := ChooseEventStage()
+            if ClickButton("Stages" choice,-1,() => WaitFor(HasStageSelect,LOBBY_DIALOGUE_WAIT_MS,LOBBY_PANEL_POLL_MS)) {
+                stage := "select"
+                continue
+            }
+            if !gRunning
+                return false
+            if stageTries>=LOBBY_STAGE_ATTEMPT_LIMIT
+                failed := "pick " choice " Stages (" stageTries " attempts)"
+            else {
+                Log("Lobby: " choice " Stages did not open its Select panel (" stageTries "/" LOBBY_STAGE_ATTEMPT_LIMIT "); trying again.")
+                if !HasStagesPopup()
+                    stage := "stagewalk"
+            }
+        case "select":
+            ; Select is confirmed by the Play Here / Find Match panel.
+            selectTries += 1
+            if ClickButton("StageSelect",-1,() => WaitFor(panelReady,LOBBY_DIALOGUE_WAIT_MS,LOBBY_PANEL_POLL_MS)) {
+                stage := "panel"
+                continue
+            }
+            if !gRunning
+                return false
+            if selectTries>=LOBBY_STAGE_ATTEMPT_LIMIT
+                failed := "stage Select (" selectTries " attempts)"
+            else {
+                Log("Lobby: Select did not open Play Here / Find Match (" selectTries "/" LOBBY_STAGE_ATTEMPT_LIMIT "); trying again.")
+                if !HasStageSelect()
+                    stage := "stages"
             }
         case "tower":
             ; Start is confirmed by the Play Here / Find Match panel.
@@ -259,7 +309,7 @@ TryStartFromLobby(afterReturnToLobby := false) {
         Notify("Lobby: restarting from the Play stage (" restarts "/" LOBBY_RESTART_LIMIT ") after '" failed "' gave up.")
         stage := "play"
         playClicks := 0,playClickFails := 0,walkRounds := 0,queueTries := 0,portalTries := 0
-        pickerTries := 0,talkTries := 0,towerTries := 0
+        pickerTries := 0,talkTries := 0,towerTries := 0,stageTries := 0,selectTries := 0
     }
     return false
 }

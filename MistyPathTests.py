@@ -34,6 +34,16 @@ assert 'front' in reply and int(reply['front']) >= 1, 'no lanes both ways from t
 ux, uy = map(float, reply['up'].split(','))
 assert ux < 0, 'front lane should run toward the white chevrons (left)'
 
+# Junction spots used up ("pathanchor off"): lines start beside the player
+# again, anywhere along the lit path; "worldreset" turns the junction back on.
+w.path_anchor('off')
+reply = w.placement_line(48, '-', '-', '-', '0', '0')
+assert 'origin' not in reply, 'junction still used after pathanchor off'
+first = points(reply)[0]
+assert np.hypot(first[0] - ax, first[1] - ay) > 45, ('fallback still starts at the junction', first)
+w.reset()
+assert w.anchor_enabled, 'worldreset did not re-enable the junction'
+
 # The usual lime palette keeps its old behaviour on this frame: no junction,
 # placement starts beside the player.
 w, scene = world(frame, 'lime')
@@ -55,4 +65,4 @@ for x in range(420, 700, 60):
 cv2.line(band, (400, 318), (700, 318), (200, 30, 220), 3); cv2.line(band, (400, 362), (700, 362), (200, 30, 220), 3)
 w, _ = world(band, 'misty')
 assert w.anchor is not None and 360 <= w.anchor[0] * 2 <= 440, ('synthetic junction', w.anchor)
-print('PASS: Misty path colours read; junction found on the real frame; placement starts there with lanes both ways; lime palette unchanged; enemy dots ignored.')
+print('PASS: Misty path colours read; junction found on the real frame; placement starts there with lanes both ways; pathanchor off falls back to any lit path; lime palette unchanged; enemy dots ignored.')

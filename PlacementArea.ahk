@@ -110,6 +110,9 @@ RetryFinalCheckpointPlacement() {
         return
     ResetPlacementFailureStreak()
     gFailedPlacementSpots := [],gPlacementBlockedEdges := [],gPlacementEdgeMisses := Map()
+    ; Misty Village: repeated misses near the junction release it once.
+    if gMapModel.HasProp("stationary") && ReleasePlacementJunction("placement near the white/magenta junction failed " PLACEMENT_FAILURE_LIMIT " times in a row")
+        return
     RefreshPlacementSearch()
     Log("Checkpoint 3: refresh local placement attempts and keep trying; no further relocation.")
 }

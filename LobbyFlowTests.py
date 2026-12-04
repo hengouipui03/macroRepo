@@ -6,6 +6,7 @@ from UpgradeRegressionTests import ROOT, RUNTIME, function
 
 lobby_logic = "\n".join(function("LobbyFlow.ahk", n) for n in ["TryStartFromLobby", "ReconnectAndRestart", "ReconnectGiveUp"])
 lobby_logic += "\n" + function("MatchState.ahk", "InPhase")
+lobby_logic += "\n" + function("GameModes.ahk", "StageFromNightCard")
 lobby_constants = r"""
 global LOBBY_PLAY_WAIT_MS := 30,LOBBY_PLAY_WAIT_AFTER_RETURN_MS := 60,LOBBY_PLAY_POLL_MS := 5,LOBBY_CLICK_SETTLE_MS := 1,LOBBY_PANEL_POLL_MS := 1
 global LOBBY_PLAY_CLICK_LIMIT := 2,LOBBY_PLAY_CLICK_FAIL_LIMIT := 3,LOBBY_SAVED_PLAY_FALLBACK := true
@@ -14,6 +15,7 @@ global LOBBY_PORTAL_ATTEMPT_LIMIT := 3,LOBBY_PORTAL_RETRY_PAUSE_MS := 1,LOBBY_RE
 global RECONNECT_CLICK_CADENCE_MS := 50,RECONNECT_GIVE_UP_MS := 600
 global LOBBY_PICKER_WAIT_MS := 7,LOBBY_PICKER_ATTEMPT_LIMIT := 3,LOBBY_NPC_WALK_MS := 12
 global LOBBY_DIALOGUE_WAIT_MS := 8,LOBBY_TALK_ATTEMPT_LIMIT := 3,LOBBY_TOWER_ATTEMPT_LIMIT := 3
+global LOBBY_STAGES_WALK_MS := 13,LOBBY_STAGE_ATTEMPT_LIMIT := 3,NIGHT_STAGE_MIN_LEFT_S := 180
 global gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
 GameModeApproach() => gGameMode.approach
 """
@@ -67,6 +69,17 @@ global findMatch := {x:1,y:1}
 global pickerVisible := false,pickerOnClick := false,pickerOk := true,pickerClicks := 0
 global promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
 global buttons := [],buttonOk := Map()
+global stagesOnWalk := 0,stagesVisible := false,stageWalks := 0,nightText := ""
+WalkToStagesPopup() {
+    global stageWalks,stagesOnWalk,stagesVisible
+    stageWalks += 1
+    if stagesOnWalk && stageWalks>=stagesOnWalk
+        stagesVisible := true
+    return gRunning && stagesVisible
+}
+HasStagesPopup() => stagesVisible
+HasStageSelect() => false
+ChooseEventStage() => StageFromNightCard(nightText)
 HasModePicker() => pickerVisible
 ClickModePickerCard() {
     global pickerClicks,pickerOk,pickerVisible
@@ -174,11 +187,17 @@ Reset(queue := true) {
     pickerVisible := false,pickerOnClick := false,pickerOk := true,pickerClicks := 0
     promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
     buttons := [],buttonOk := Map(),towerVisible := false
+    stagesOnWalk := 0,stagesVisible := false,stageWalks := 0,nightText := ""
     gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
 }
 Misty() {
     global gGameMode
     gGameMode := {name:"Misty Village",approach:"npc",picker:"PickerMisty"}
+}
+; Misty Village in Queue mode: the stages route (GameModeApproach is stubbed).
+MistyQueue() {
+    global gGameMode
+    gGameMode := {name:"Misty Village",approach:"stages",picker:"PickerMisty"}
 }
 try {
     ; Normal start: two verified Play clicks (the panel is closed), a walk, then the queue.
@@ -285,10 +304,29 @@ try {
     Reset(false),pickerOnClick := true,pickerOk := false
     Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: pick Summer"),"picker reason")
 
+    ; Misty Village Queue: picker -> hold D until the stages popup -> Day Stages -> Select -> Find Match queue.
+    Reset(true),MistyQueue(),pickerOnClick := true,stagesOnWalk := 1
+    r := TryStartFromLobby()
+    Assert(r=1234 && pickerClicks=1 && stageWalks=1 && npcWalks=0 && walks=0 && queueCalls=1 && ButtonsAre("StagesDay,StageSelect"),"misty queue route: r=" r " walks=" stageWalks)
+    ; Night Stages while open with at least 3 minutes left; Day otherwise or when unreadable.
+    for text,wanted in Map("dawn breaks in 47 35","Night","dawn breaks in 3 00","Night","dawn breaks in 2 59","Day","dawn breaks in 2 05","Day","night falls in 23 43","Day","","Day","dawn breaks","Day") {
+        Reset(true),MistyQueue(),pickerOnClick := true,stagesOnWalk := 1,nightText := text
+        Assert(TryStartFromLobby()=1234 && ButtonsAre("Stages" wanted ",StageSelect"),"night card '" text "' should pick " wanted)
+    }
+    ; The stages popup never shows: bounded D holds, then restarts, then EndRun.
+    Reset(true),MistyQueue(),pickerOnClick := true
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: walk to the event stages popup") && stageWalks=LOBBY_WALK_ROUND_LIMIT*(LOBBY_RESTART_LIMIT+1),"stages walk reason/count " stageWalks)
+    ; Select never opens Find Match: bounded attempts.
+    Reset(true),MistyQueue(),pickerOnClick := true,stagesOnWalk := 1,buttonOk := Map("StageSelect",false)
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: stage Select"),"select reason")
+    ; The stage card never opens its panel: bounded attempts.
+    Reset(true),MistyQueue(),pickerOnClick := true,stagesOnWalk := 1,buttonOk := Map("StagesDay",false)
+    Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: pick Day Stages"),"stage card reason")
+
     ; Stopped (F7): returns false, no restart, no EndRun from here.
     Reset(),playVisible := false,gRunning := false
     Assert(TryStartFromLobby()=false && !ends.Length && !InStr(Joined(),"restarting"),"stopped run kept restarting")
-    FileAppend "PASS: game mode picker (Summer walk / Misty NPC, E, View Event Tower, tower Start), lobby stages are bounded; each give-up logs its stage, restarts from Play, then EndRun; a verified click is not repeated; fallback behind its constant.`n","*","UTF-8"
+    FileAppend "PASS: game mode picker (Summer walk / Misty NPC, E, View Event Tower, tower Start / Misty Queue D walk, Night-or-Day stage, Select, Find Match), lobby stages are bounded; each give-up logs its stage, restarts from Play, then EndRun; a verified click is not repeated; fallback behind its constant.`n","*","UTF-8"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message "`n" err.Stack "`nLOG:`n" Joined() "`n","*","UTF-8"

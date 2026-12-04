@@ -1,18 +1,25 @@
 ﻿; Game modes chosen in the lobby picker ("Where do you want to Play?"). One
 ; profile per mode; the rest of the macro asks the profile, never the mode name.
 ;   picker   - learned button for the mode's picker card
-;   approach - "panel": hold W until the matchmaking panel opens (Summer)
-;              "npc":   hold W until the [E] Flutter prompt, press E, click
-;                       [View Event Tower], then the tower panel's Start (Misty)
+;   approach - Solo route from the picker to Play Here / Find Match:
+;              "panel":  hold W until the matchmaking panel opens (Summer)
+;              "npc":    hold W until the [E] Flutter prompt, press E, click
+;                        [View Event Tower], then the tower panel's Start (Misty)
+;   queueApproach - the same in Queue mode:
+;              "stages": hold D until the "Misty Village Stages" popup, pick
+;                        Night Stages while open (else Day), then Select (Misty)
 ;   route    - read the minimap route and walk to a checkpoint before placing
 ;   cards    - the mode shows card choices during a match
 ;   queue    - Queue mode (Find Match) is offered; otherwise Solo is forced
 ;   palette  - lit-path colours for the vision ("pathpalette"): "lime", or
 ;              "misty" (white chevrons into magenta ones; placement starts at
 ;              the white/magenta junction)
+;   layouts  - saved placement spots (placement_layouts.ini and the learned
+;              placement profile) are used; off where the spawn shifts a little
+;              every match, so units are placed from what is on screen only
 global GAME_MODES := [
-    {name:"Summer",picker:"PickerSummer",approach:"panel",route:true,cards:true,queue:true,palette:"lime"},
-    {name:"Misty Village",picker:"PickerMisty",approach:"npc",route:false,cards:false,queue:false,palette:"misty"}]
+    {name:"Summer",picker:"PickerSummer",approach:"panel",queueApproach:"panel",route:true,cards:true,queue:true,palette:"lime",layouts:true},
+    {name:"Misty Village",picker:"PickerMisty",approach:"npc",queueApproach:"stages",route:false,cards:false,queue:true,palette:"misty",layouts:false}]
 global gGameMode := GAME_MODES[1],gGameModeControl := 0
 ; Picker: how long to wait for it after a Play click, and card attempts per round.
 global LOBBY_PICKER_WAIT_MS := 4000,LOBBY_PICKER_ATTEMPT_LIMIT := 3
@@ -20,6 +27,10 @@ global LOBBY_PICKER_WAIT_MS := 4000,LOBBY_PICKER_ATTEMPT_LIMIT := 3
 ; reads, and the share of the learned walk time held in one go before tapping.
 global LOBBY_NPC_WALK_MS := 12000,LOBBY_NPC_PULSE_MS := 250,LOBBY_NPC_LEARNED_SHARE := 0.7
 global LOBBY_DIALOGUE_WAIT_MS := 4000,LOBBY_TALK_ATTEMPT_LIMIT := 3,LOBBY_TOWER_ATTEMPT_LIMIT := 3
+; Event stages (Misty Queue): D hold until the popup, attempts per stage, and
+; the least time left before dawn for which Night Stages is still chosen.
+global LOBBY_STAGES_WALK_MS := 12000,LOBBY_STAGES_POLL_MS := 150,LOBBY_STAGE_ATTEMPT_LIMIT := 3
+global NIGHT_STAGE_MIN_LEFT_S := 180
 
 GameModeNames() {
     names := []
@@ -43,7 +54,7 @@ ReadGameMode() {
     return gGameMode
 }
 
-GameModeApproach() => gGameMode.approach
+GameModeApproach() => gQueueMode ? gGameMode.queueApproach : gGameMode.approach
 GameModeWalksRoute() => gGameMode.route
 
 ; GUI: the dropdown beside Solo/Queue; the choice is saved with the unit settings.
@@ -178,6 +189,94 @@ HasTowerStart() {
             return true
     }
     return false
+}
+
+; -----------------------------------------------------------------------------
+; Lobby: event stages (Misty Village, Queue)
+; -----------------------------------------------------------------------------
+
+; The "Misty Village Stages" popup (Day Stages / Night Stages cards).
+HasStagesPopup() {
+    global gRunning
+    if !gRunning
+        return false
+    for row in ReadOcrRows(200,205,600,270) {
+        if RegExMatch(NormalizeWords(row.text),"village\s*stages|^stages$")
+            return true
+    }
+    return false
+}
+
+; Night Stages while it is open with at least NIGHT_STAGE_MIN_LEFT_S left
+; ("Dawn breaks in 47:35"); otherwise, or when unreadable, Day Stages.
+; "Night falls in 23:43" means night is still closed.
+ChooseEventStage() {
+    global NIGHT_STAGE_MIN_LEFT_S
+    text := ""
+    for row in ReadOcrRows(400,275,520,340)
+        text .= " " NormalizeWords(row.text)
+    stage := StageFromNightCard(text)
+    Log("Event stages: night card reads '" Trim(text) "' -> " stage " Stages.")
+    return stage
+}
+
+StageFromNightCard(text) {
+    global NIGHT_STAGE_MIN_LEFT_S
+    if !RegExMatch(text,"dawn\s*break")
+        return "Day"
+    ; NormalizeWords turns "47:35" into "47 35".
+    if !RegExMatch(text,"(\d{1,2})[\s:.]+(\d{2})\b",&time)
+        return "Day"
+    return Integer(time[1])*60+Integer(time[2])>=NIGHT_STAGE_MIN_LEFT_S ? "Night" : "Day"
+}
+
+; The stage panel's green Select (left of "Friends Only").
+HasStageSelect() {
+    global gRunning
+    if !gRunning || CountRef(345,422,455,462,4,IsUiGreen)<8
+        return false
+    for row in ReadOcrRows(ButtonRegion("StageSelect")*) {
+        if NormalizeWords(row.text)="select"
+            return true
+    }
+    return false
+}
+
+; Hold D until the stages popup shows (like Summer's W walk to its panel).
+WalkToStagesPopup() {
+    global LOBBY_STAGES_WALK_MS,LOBBY_STAGES_POLL_MS
+    if HasStagesPopup()
+        return true
+    Log("Hold D until the Misty Village Stages popup appears, then release D.")
+    shown := false
+    Send "{d down}"
+    try shown := WaitFor(HasStagesPopup,LOBBY_STAGES_WALK_MS,LOBBY_STAGES_POLL_MS)
+    finally Send "{d up}"
+    return shown
+}
+
+; -----------------------------------------------------------------------------
+; Placement: modes without saved spots, and the Misty junction fallback
+; -----------------------------------------------------------------------------
+
+GameModeUsesLayouts() {
+    global gGameMode
+    return !IsSet(gGameMode) || !IsObject(gGameMode) || gGameMode.layouts
+}
+
+; Misty Village: the junction's spots are used up or keep failing (another
+; player's units in multiplayer): from now on place along any lit path in
+; view, nearest the player first. Once per match ("worldreset" restores it).
+ReleasePlacementJunction(reason) {
+    global gMapModel
+    if !gMapModel || !gMapModel.HasProp("stationary") || !gMapModel.stationary
+        || (gMapModel.HasProp("junctionReleased") && gMapModel.junctionReleased)
+        return false
+    gMapModel.junctionReleased := true
+    VisionRequest("pathanchor off")
+    RefreshPlacementSearch()
+    Log("Misty Village: " reason "; placing along any lit path in view from now on.")
+    return true
 }
 
 ; One verified key press in Roblox (E to talk to the NPC).
