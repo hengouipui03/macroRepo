@@ -56,24 +56,22 @@ EndScreenColours(frame) {
 }
 
 ; Word boxes of END_SHOP_BAND: the confirmation ("leave the shop", with the
-; Leave button = the lowest "leave" word in the left half) wins over the shop
-; title ("village shop"), which stays visible behind it.
+; Leave button = the lowest "leave" word in the left half) wins over the shop,
+; which stays visible behind it. The shop is its title or, more reliably, its
+; small print ("Only Defenses you can afford show up ... Scarlet Ore"): the
+; outlined title over the glowing ore icon reads as "pVillage Shop!" or not
+; at all.
 ParseVillageShopWords(words,geometry) {
     global END_SHOP_CLOSE,END_SHOP_LEAVE
-    list := []
-    for word in words
-        list.Push({text:NormalizeWords(word.text),x:(word.x+word.w/2)*800/geometry.cw,y:(word.y+word.h/2)*600/geometry.ch})
-    confirm := false,title := false,leave := 0
-    for index,word in list {
-        next := index<list.Length?list[index+1].text:""
-        after := index+1<list.Length?list[index+2].text:""
-        if word.text="leave" && next="the" && RegExMatch(after,"^shop")
-            confirm := true
-        if word.text="village" && RegExMatch(next,"^shop")
-            title := true
-        if word.text="leave" && word.x<400 && (!leave || word.y>leave.y)
-            leave := word
+    joined := "",leave := 0
+    for word in words {
+        text := NormalizeWords(word.text),joined .= " " text
+        x := (word.x+word.w/2)*800/geometry.cw,y := (word.y+word.h/2)*600/geometry.ch
+        if text="leave" && x<400 && (!leave || y>leave.y)
+            leave := {x:x,y:y}
     }
+    confirm := RegExMatch(joined,"leave\s+the\s+shop")
+    title := RegExMatch(joined,"village\s*shop|defenses\s+you\s+can|can\s+afford|scarlet\s+ore")
     if confirm {
         point := leave && leave.y>=END_SHOP_LEAVE.y-30 ? leave : END_SHOP_LEAVE
         return {stage:"shopleave",result:"",x:point.x,y:point.y}

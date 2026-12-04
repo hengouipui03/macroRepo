@@ -22,7 +22,7 @@ fixture = r'''
 #Warn All, Off
 global testNow := 10000,gRunning := true,gQueueMode := false,gMatchReported := false
 global scenes := [],sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0
-global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0,managerCloses := 0,leaveX := 0,leaveY := 0
+global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0,managerCloses := 0,leaveX := 0,leaveY := 0,shopWords := "title"
 try {
     ; No reward: Next goes straight to the chosen exit, even when colours
     ; miss the exit menu or mistake its background for the Next screen.
@@ -68,6 +68,14 @@ try {
     Start([Scene("shop","covered"),Scene("shopleave","covered"),Scene("next","next"),Scene("replay","replay")])
     Assert(TryEndState() && ClicksAre("shop,shopleave,next,replay") && managerCloses=1,"Village Shop not closed (X, then Leave) before the result screen")
     Assert(Abs(leaveX-329)<0.01 && Abs(leaveY-343)<0.01,"Leave was not the clicked confirmation button")
+    ; The outlined title can read as "pVillage" or not at all: the small print
+    ; ("Only Defenses you can afford ...") identifies the shop too.
+    for variant in ["glued","print"] {
+        shopWords := variant
+        Start([Scene("shop","covered"),Scene("shopleave","covered"),Scene("next","next"),Scene("replay","replay")])
+        Assert(TryEndState() && ClicksAre("shop,shopleave,next,replay"),"Village Shop (" variant ") not recognised")
+    }
+    shopWords := "title"
     ; The shop over the exit row: it is read first (the exit row once won the
     ; pre-click recheck and cancelled the X click), then the exit as usual.
     Start([Scene("shop","replay"),Scene("shopleave","replay"),Scene("replay","replay")])
@@ -146,8 +154,13 @@ ReadOcrRows(x1,y1,x2,y2,*) {
         return [Row("Return to lobby",320,120)]
     if x1=400 && screen.stage="replay"
         return screen.right="" ? [] : [Row(screen.right,490,120)]
-    if x1=250 && y1=190 && screen.stage="shop"
+    if x1=250 && y1=190 && screen.stage="shop" {
+        if shopWords="glued"
+            return [Row("pVillage",380,211),Row("Shop!",440,211)]
+        if shopWords="print"
+            return [Row("Only",300,330),Row("Defenses",340,330),Row("you",380,330),Row("can",400,330),Row("afford",430,330)]
         return [Row("Village",380,211),Row("Shop!",440,211)]
+    }
     if x1=250 && y1=190 && screen.stage="shopleave"
         return [Row("Village",380,211),Row("Shop!",440,211),Row("LEAVE",330,257),Row("THE",400,257),Row("SHOP?",460,257),
                 Row("once",350,300),Row("you",380,300),Row("leave.",410,300),Row("Leave",329,343),Row("Stay",470,343)]
