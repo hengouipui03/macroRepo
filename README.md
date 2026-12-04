@@ -30,6 +30,15 @@ clicks the mode's card, read by OCR (PickerSummer / PickerMisty, teachable with 
 Summer: Play -> picker card -> hold W until Play Here appears -> release W ->
 Play Here -> Open -> Start -> wait for Vote Start.
 
+Queue mode (Summer and Misty Village) waits in clear stages after Submit:
+"Finding a game..." (the top banner, however long the search takes; it never
+queues again meanwhile and never clicks the banner's X) -> "Match found!" (the
+bottom message, or the banner going away) -> loading -> Vote Start. Lobby Play
+is ignored here because it stays on the HUD while matchmaking. Only when no
+banner shows within 60 s is the queue treated as not started and tried again
+(at most 3 times). If the banner is already up when the lobby flow starts, it
+goes straight to waiting instead of queuing a second time.
+
 Misty Village Queue: Play -> picker card -> hold D until the "Misty Village
 Stages" popup appears -> Night Stages while it is open ("Dawn breaks in mm:ss"
 with at least 3 minutes left), otherwise Day Stages ("Night falls in ..." or an

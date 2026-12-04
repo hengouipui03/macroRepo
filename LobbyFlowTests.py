@@ -81,6 +81,8 @@ HasStagesPopup() => stagesVisible
 HasStageSelect() => false
 ChooseEventStage() => StageFromNightCard(nightText)
 HasModePicker() => pickerVisible
+global findingBanner := false
+HasFindingGameBanner() => findingBanner
 ClickModePickerCard() {
     global pickerClicks,pickerOk,pickerVisible
     pickerClicks += 1
@@ -188,6 +190,7 @@ Reset(queue := true) {
     promptOnWalk := 0,promptVisible := false,npcWalks := 0,dialogueOnE := true,dialogueOpen := false,ePresses := 0
     buttons := [],buttonOk := Map(),towerVisible := false
     stagesOnWalk := 0,stagesVisible := false,stageWalks := 0,nightText := ""
+    findingBanner := false
     gGameMode := {name:"Summer",approach:"panel",picker:"PickerSummer"}
 }
 Misty() {
@@ -323,6 +326,11 @@ try {
     Reset(true),MistyQueue(),pickerOnClick := true,stagesOnWalk := 1,buttonOk := Map("StagesDay",false)
     Assert(TryStartFromLobby()=false && InStr(ends[1],"lobby: pick Day Stages"),"stage card reason")
 
+    ; Already finding a game: no Play click, no walk, no second queue.
+    Reset(true),MistyQueue(),findingBanner := true
+    r := TryStartFromLobby()
+    Assert(r && clicks=0 && stageWalks=0 && queueCalls=0,"a second queue was started during matchmaking")
+
     ; Stopped (F7): returns false, no restart, no EndRun from here.
     Reset(),playVisible := false,gRunning := false
     Assert(TryStartFromLobby()=false && !ends.Length && !InStr(Joined(),"restarting"),"stopped run kept restarting")
@@ -434,32 +442,61 @@ queue_wait_fixture = r"""
 #Requires AutoHotkey v2.0
 #SingleInstance Off
 #Warn All, Off
-global gRunning := true,QUEUE_WAIT_LIMIT_MS := 300,QUEUE_WAIT_POLL_MS := 20,QUEUE_LOBBY_CHECK_MS := 10000,QUEUE_LOBBY_RETRY_WAIT_MS := 15000
-global logs := [],voteAfter := 0,polls := 0
+global gRunning := true,QUEUE_WAIT_LIMIT_MS := 600,QUEUE_WAIT_POLL_MS := 10
+global QUEUE_START_GRACE_MS := 150,QUEUE_READ_MS := 0,QUEUE_LOADING_LIMIT_MS := 200,QUEUE_BANNER_MISSES := 2,QUEUE_REQUEUE_LIMIT := 3
+global logs := [],polls := 0,voteAfter := 0,bannerFrom := 0,bannerTo := 0,foundAt := 0,restarts := 0
 Notify(text) {
     global logs
     logs.Push(text)
 }
-HasVoteStart() {
-    global voteAfter,polls
-    return voteAfter && polls>=voteAfter
-}
+Log(text) => Notify(text)
+HasVoteStart() => voteAfter && polls>=voteAfter
 WaitForVoteStart(*) => true
-HasLobbyPlay() => false
-TryStartFromLobby(*) => false
+HasLobbyPlay() => true   ; always on the HUD, even while matchmaking
+HasFindingGameBanner() => bannerFrom && polls>=bannerFrom && (!bannerTo || polls<bannerTo)
+HasMatchFoundMessage() => foundAt && polls=foundAt
+TryStartFromLobby(*) {
+    global restarts
+    restarts += 1
+    return A_TickCount
+}
 ActionPause(ms,interruptible := true) {
     global polls
     polls += 1
     Sleep ms
     return gRunning
 }
+Joined() {
+    global logs
+    text := ""
+    for line in logs
+        text .= line "`n"
+    return text
+}
+Reset() {
+    global
+    logs := [],polls := 0,voteAfter := 0,bannerFrom := 0,bannerTo := 0,foundAt := 0,restarts := 0
+}
 try {
+    ; A long search: the banner stays up, lobby Play stays visible, and the
+    ; macro never queues again; only the overall limit ends the wait.
+    Reset(),bannerFrom := 1
     started := A_TickCount
-    Assert(!WaitForQueuedMatch(0),"an endless queue wait returned true")
-    Assert(A_TickCount-started<3000 && logs.Length=1 && InStr(logs[1],"did not reach Vote Start"),"the queue wait was not bounded or did not log its escalation")
-    polls := 0,voteAfter := 3,logs := []
-    Assert(WaitForQueuedMatch(0) && !logs.Length,"a Vote Start inside the bound was not returned")
-    FileAppend "PASS: WaitForQueuedMatch is bounded by QUEUE_WAIT_LIMIT_MS and logs the hand-over to recovery.`n","*","UTF-8"
+    Assert(!WaitForQueuedMatch(1) && restarts=0,"a long search was re-queued (" restarts ")")
+    Assert(A_TickCount-started<3000 && InStr(Joined(),"Finding a game") && InStr(Joined(),"did not reach Vote Start"),"long search: " Joined())
+    ; Finding -> Match found! -> loading -> Vote Start.
+    Reset(),bannerFrom := 1,bannerTo := 6,foundAt := 6,voteAfter := 12
+    Assert(WaitForQueuedMatch(1) && restarts=0 && InStr(Joined(),"match found; loading"),"finding -> match found -> vote: " Joined())
+    ; "Match found!" missed: the banner going away still means loading.
+    Reset(),bannerFrom := 1,bannerTo := 5,voteAfter := 14
+    Assert(WaitForQueuedMatch(1) && restarts=0 && InStr(Joined(),"banner is gone"),"banner gone -> vote: " Joined())
+    ; No banner and no Vote Start within the grace: the queue never started.
+    Reset()
+    Assert(!WaitForQueuedMatch(1) && restarts>=1 && InStr(Joined(),"the queue did not start"),"queue that never started was not queued again: " Joined())
+    ; Loading that never reaches Vote Start hands over to recovery.
+    Reset(),bannerFrom := 1,bannerTo := 3
+    Assert(!WaitForQueuedMatch(1) && restarts=0 && InStr(Joined(),"checking the screen for recovery"),"endless loading: " Joined())
+    FileAppend "PASS: queue wait follows Finding a game -> Match found -> loading -> Vote Start; never re-queues during a search (lobby Play ignored); re-queues only when no banner appears; bounded loading and overall limit.`n","*","UTF-8"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message "`n" err.Stack "`n","*","UTF-8"

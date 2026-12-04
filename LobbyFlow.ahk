@@ -76,6 +76,12 @@ TryStartFromLobby(afterReturnToLobby := false) {
     pickerTries := 0,talkTries := 0,towerTries := 0,stageTries := 0,selectTries := 0
     ; Without the picker (older UI) only the panel walk can follow Play.
     approach := GameModeApproach(),panelApproach := approach="panel"
+    ; Already matchmaking (the "Finding a game..." banner): never start a
+    ; second queue; the queue wait takes over from here.
+    if gQueueMode && HasFindingGameBanner() {
+        Log("Lobby: already finding a game; waiting for the match instead of queuing again.")
+        return A_TickCount
+    }
     while gRunning {
         failed := ""
         switch stage {
