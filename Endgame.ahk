@@ -1,19 +1,24 @@
 ﻿; [Reward popups] -> Result modal -> Next -> exit row -> wait for a fresh Vote Start.
+; The Village Shop popup (Misty Village) can cover the result modal; it is
+; closed first: the unit manager (which can hide the shop's X), then its X.
 ; The exit row is Return to lobby (left) and one button on its right whose word
 ; changes with the outcome and mode (Replay, Retry, Next) but always leads to
 ; the next Vote Start; it is found by position, not by its word. Stage name
 ; "replay" covers that right-hand button.
 global gEndHandling := false,gAwaitingReplayMap := false,gAwaitingLobby := false,gEndResult := ""
 global gEndNextClickAt := 0,gEndScreenAt := 0,gEndScreenCache := 0
-global gEndRewardOcrQuietUntil := 0
+global gEndRewardOcrQuietUntil := 0,gEndShopOcrQuietUntil := 0
+; Reference-space title band of the Village Shop popup, and its X when no red
+; control can be found there (it may be under the unit manager until F closes it).
+global END_SHOP_TITLE := [300,190,520,235],END_SHOP_CLOSE := {x:525,y:218}
 ; Reference-space band of the reward popup's "(Click anywhere to continue)".
 global END_REWARD_CAPTION := {x1:320,y1:498,x2:480,y2:518}
 
 ResetEndGameFlow() {
-    global gEndHandling,gAwaitingReplayMap,gAwaitingLobby,gEndResult,gEndNextClickAt,gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil
+    global gEndHandling,gAwaitingReplayMap,gAwaitingLobby,gEndResult,gEndNextClickAt,gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil,gEndShopOcrQuietUntil
     gEndHandling := false,gAwaitingReplayMap := false,gAwaitingLobby := false,gEndResult := ""
     gEndNextClickAt := 0,gEndScreenAt := 0,gEndScreenCache := 0
-    gEndRewardOcrQuietUntil := 0
+    gEndRewardOcrQuietUntil := 0,gEndShopOcrQuietUntil := 0
 }
 
 EndEmptyScreen() => {stage:"none",result:"",x:0,y:0}
@@ -22,6 +27,7 @@ EndScreenColours(frame) {
     if !frame.valid
         return "none"
     nextGreen := UnitPanelColourHits(frame,250,365,400,435,IsUiGreen)
+    covered := false
     if nextGreen>=12 {
         dark := 0
         for x in [150,220,300,400,470] {
@@ -32,13 +38,37 @@ EndScreenColours(frame) {
         }
         if dark>=14
             return "next"
+        ; Next is there but something lit sits over the dark result modal:
+        ; the Village Shop (confirmed by its title before anything is clicked).
+        covered := true
     }
     if UnitPanelColourHits(frame,240,95,400,150,IsUiGreen)>=12
         && UnitPanelColourHits(frame,400,95,565,150,IsUiYellow)>=12
         return "replay"
     if EndRewardCaptionLikely(frame)
         return "reward"
-    return "none"
+    return covered?"covered":"none"
+}
+
+ParseVillageShopRows(rows) {
+    global END_SHOP_CLOSE
+    for row in rows {
+        if RegExMatch(NormalizeWords(row.text),"village\s*shop")
+            return {stage:"shop",result:"",x:END_SHOP_CLOSE.x,y:END_SHOP_CLOSE.y}
+    }
+    return EndEmptyScreen()
+}
+
+; Close the unit manager first (one F, only after two readings confirm it is
+; open: it can hide the shop's X), then click the shop's red X, found again
+; now that nothing covers it.
+CloseVillageShop(screen) {
+    CloseUnitManagerIfOpen("Village Shop over the end screen; press F once to close the unit manager first.")
+    point := {stage:"shop",x:screen.x,y:screen.y}
+    frame := RefPixels(480,180,570,255)
+    if frame.valid && FindCompactRedControl(frame,&nx,&ny) && (geometry := WindowGeometry())
+        point.x := nx*800/geometry.cw,point.y := ny*600/geometry.ch
+    return ClickEndGameButton(point)
 }
 
 ; End-game reward popups (Sky Portal, secret portal, ...) come before the
@@ -132,7 +162,7 @@ ParseEndScreenRows(rows,geometry,rightButton := false) {
 }
 
 ReadEndScreen(force := false) {
-    global gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil,gEndHandling
+    global gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil,gEndHandling,gEndShopOcrQuietUntil,END_SHOP_TITLE
     if !force && gEndScreenCache && A_TickCount-gEndScreenAt<300
         return gEndScreenCache
     geometry := WindowGeometry(),screen := EndEmptyScreen()
@@ -155,6 +185,11 @@ ReadEndScreen(force := false) {
             ; start an OCR read on every end-screen check.
             if screen.stage="none"
                 gEndRewardOcrQuietUntil := A_TickCount+3000
+        }
+        if screen.stage="none" && (kind="covered" || gEndHandling) && (force || A_TickCount>=gEndShopOcrQuietUntil) {
+            screen := ParseVillageShopRows(ReadOcrRows(END_SHOP_TITLE*))
+            if screen.stage="none"
+                gEndShopOcrQuietUntil := A_TickCount+3000
         }
     }
     gEndScreenCache := screen,gEndScreenAt := A_TickCount
@@ -220,7 +255,15 @@ TryEndState() {
     deadline := A_TickCount+60000
     while gRunning && A_TickCount<deadline {
         screen := ReadEndScreen()
-        if screen.stage="reward" {
+        if screen.stage="shop" {
+            if CloseVillageShop(screen) {
+                Log("Endgame: Village Shop closed; carrying on with the result screen.")
+                gEndScreenAt := 0,gEndScreenCache := 0
+                if !ActionPause(600)
+                    return false
+                continue
+            }
+        } else if screen.stage="reward" {
             ; Reward popups come before Victory/Defeat; close each one and
             ; let the loop carry on to the result screen.
             if ClickEndGameButton(screen) {

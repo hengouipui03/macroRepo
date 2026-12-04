@@ -365,6 +365,12 @@ The macro clicks the visible Next caption, then clicks game space five times
 with 300 ms pauses between clicks to dismiss rewards. Delayed reward overlays
 are dismissed again while the endgame transition remains active.
 
+The Village Shop popup (Misty Village) can cover the result screen at the end;
+the green Next shows under it but the dark modal does not. The macro then reads
+the "Village Shop" title, closes the unit manager first (one F, only once it is
+confirmed open, since it can hide the shop's X), finds and clicks the shop's red
+X, and carries on with Next as usual. Nothing in the shop is bought.
+
 Once the exit row appears (Return to lobby on the left, one button on its right),
 the macro clicks the right-hand button once. Its word changes with the outcome and
 mode (Replay, Retry, Next) but it always leads to the next Vote Start, so it is

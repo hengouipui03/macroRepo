@@ -10,7 +10,7 @@ logic = (ROOT / "Endgame.ahk").read_text(encoding="utf-8-sig")
 
 # Keep the parser, cache, pre-click recheck and state machine intact. Replace
 # screen capture/classification and input with a sequence of visible screens.
-for name in ["EndScreenColours", "ClickEndGameButton"]:
+for name in ["EndScreenColours", "ClickEndGameButton", "CloseVillageShop"]:
     logic, count = re.subn(r"^" + name + r"\([^\n]*\) \{\n.*?^\}", "", logic,
                            flags=re.M | re.S)
     assert count == 1, name
@@ -22,7 +22,7 @@ fixture = r'''
 #Warn All, Off
 global testNow := 10000,gRunning := true,gQueueMode := false,gMatchReported := false
 global scenes := [],sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0
-global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0
+global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0,managerCloses := 0
 try {
     ; No reward: Next goes straight to the chosen exit, even when colours
     ; miss the exit menu or mistake its background for the Next screen.
@@ -63,6 +63,16 @@ try {
     Start([Scene("replay","replay","victory","Retry")],true)
     Assert(TryEndState() && ClicksAre("lobby"),"queue exit changed by the right-hand button")
 
+    ; The Village Shop over the result modal: the unit manager is closed first,
+    ; then the shop's X, then the normal Next and exit follow.
+    Start([Scene("shop","covered"),Scene("next","next"),Scene("replay","replay")])
+    Assert(TryEndState() && ClicksAre("shop,next,replay") && managerCloses=1,"Village Shop not closed before the result screen")
+    Assert(reports.Length=1,"result not reported after the Village Shop")
+    ; A lit Next area without the shop's title is never clicked as the shop.
+    Start([Scene("none","covered")])
+    stopAt := testNow+5000
+    Assert(!TryEndState() && !clicks.Length,"covered screen without the shop title was clicked")
+
     ; Directly observing the exit menu still uses the configured queue mode.
     Start([Scene("replay","replay")],true)
     Assert(TryEndState() && ClicksAre("lobby"),"direct exit menu was blocked by reward handling")
@@ -88,7 +98,7 @@ try {
     Assert(!EndGameButtonStillVisible("none"),"stopped macro allowed input")
     ResetEndGameFlow()
     Assert(!gEndHandling && !gAwaitingReplayMap && !gAwaitingLobby && !gEndScreenCache,"reset left endgame state behind")
-    FileAppend "PASS: right-hand exit button by position (Replay/Retry/Next/unread), optional/multiple/late rewards, both exits, missed/misclassified exit colours, result reporting, delayed transitions without blind clicks, stale-click recheck, gameplay gate and stop/reset.`n","*","UTF-8"
+    FileAppend "PASS: Village Shop closed (manager first) before the result, right-hand exit button by position (Replay/Retry/Next/unread), optional/multiple/late rewards, both exits, missed/misclassified exit colours, result reporting, delayed transitions without blind clicks, stale-click recheck, gameplay gate and stop/reset.`n","*","UTF-8"
     ExitApp 0
 } catch as err {
     FileAppend "FAIL: " err.Message "`n" err.Stack "`n","*","UTF-8"
@@ -100,9 +110,9 @@ Assert(value,message) {
 }
 Scene(stage,kind,result := "victory",right := "Replay") => {stage:stage,kind:kind,result:result,right:right}
 Start(sequence,queue := false) {
-    global scenes,sceneIndex,clicks,reports,logs,ocrCalls,gRunning,gQueueMode,gMatchReported,testNow,stopAt,changeBeforeClick
+    global scenes,sceneIndex,clicks,reports,logs,ocrCalls,gRunning,gQueueMode,gMatchReported,testNow,stopAt,changeBeforeClick,managerCloses
     ResetEndGameFlow()
-    scenes := sequence,sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0
+    scenes := sequence,sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0,managerCloses := 0
     gRunning := true,gQueueMode := queue,gMatchReported := false,testNow += 10000
     stopAt := 0,changeBeforeClick := false
 }
@@ -131,6 +141,8 @@ ReadOcrRows(x1,y1,x2,y2,*) {
         return [Row("Return to lobby",320,120)]
     if x1=400 && screen.stage="replay"
         return screen.right="" ? [] : [Row(screen.right,490,120)]
+    if x1=300 && y1=190 && screen.stage="shop"
+        return [Row("Village Shop!",400,211)]
     if x1=300 && screen.stage="reward"
         return [Row("(Click anywhere to continue)",400,508)]
     if x1=175 && screen.stage="next"
@@ -163,6 +175,11 @@ Log(text) => logs.Push(text)
 ReportMatchResult(won) {
     global reports,gMatchReported
     reports.Push(won),gMatchReported := true
+}
+CloseVillageShop(screen) {
+    global managerCloses
+    managerCloses += 1
+    return ClickEndGameButton(screen)
 }
 NormalizeWords(text) => Trim(RegExReplace(StrLower(text),"[^a-z0-9]+"," "))
 SetPhase(*) => true
