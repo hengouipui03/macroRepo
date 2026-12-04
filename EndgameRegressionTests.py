@@ -22,7 +22,7 @@ fixture = r'''
 #Warn All, Off
 global testNow := 10000,gRunning := true,gQueueMode := false,gMatchReported := false
 global scenes := [],sceneIndex := 1,clicks := [],reports := [],logs := [],ocrCalls := 0
-global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0,managerCloses := 0
+global geometry := {cw:1385,ch:936},stopAt := 0,changeBeforeClick := false,lastX := 0,managerCloses := 0,leaveX := 0,leaveY := 0
 try {
     ; No reward: Next goes straight to the chosen exit, even when colours
     ; miss the exit menu or mistake its background for the Next screen.
@@ -65,8 +65,13 @@ try {
 
     ; The Village Shop over the result modal: the unit manager is closed first,
     ; then the shop's X, then the normal Next and exit follow.
-    Start([Scene("shop","covered"),Scene("next","next"),Scene("replay","replay")])
-    Assert(TryEndState() && ClicksAre("shop,next,replay") && managerCloses=1,"Village Shop not closed before the result screen")
+    Start([Scene("shop","covered"),Scene("shopleave","covered"),Scene("next","next"),Scene("replay","replay")])
+    Assert(TryEndState() && ClicksAre("shop,shopleave,next,replay") && managerCloses=1,"Village Shop not closed (X, then Leave) before the result screen")
+    Assert(Abs(leaveX-329)<0.01 && Abs(leaveY-343)<0.01,"Leave was not the clicked confirmation button")
+    ; The shop over the exit row: it is read first (the exit row once won the
+    ; pre-click recheck and cancelled the X click), then the exit as usual.
+    Start([Scene("shop","replay"),Scene("shopleave","replay"),Scene("replay","replay")])
+    Assert(TryEndState() && ClicksAre("shop,shopleave,replay"),"Village Shop over the exit row was not closed first")
     Assert(reports.Length=1,"result not reported after the Village Shop")
     ; A lit Next area without the shop's title is never clicked as the shop.
     Start([Scene("none","covered")])
@@ -141,8 +146,11 @@ ReadOcrRows(x1,y1,x2,y2,*) {
         return [Row("Return to lobby",320,120)]
     if x1=400 && screen.stage="replay"
         return screen.right="" ? [] : [Row(screen.right,490,120)]
-    if x1=300 && y1=190 && screen.stage="shop"
-        return [Row("Village Shop!",400,211)]
+    if x1=250 && y1=190 && screen.stage="shop"
+        return [Row("Village",380,211),Row("Shop!",440,211)]
+    if x1=250 && y1=190 && screen.stage="shopleave"
+        return [Row("Village",380,211),Row("Shop!",440,211),Row("LEAVE",330,257),Row("THE",400,257),Row("SHOP?",460,257),
+                Row("once",350,300),Row("you",380,300),Row("leave.",410,300),Row("Leave",329,343),Row("Stay",470,343)]
     if x1=300 && screen.stage="reward"
         return [Row("(Click anywhere to continue)",400,508)]
     if x1=175 && screen.stage="next"
@@ -150,7 +158,9 @@ ReadOcrRows(x1,y1,x2,y2,*) {
     return []
 }
 ClickEndGameButton(screen) {
-    global gRunning,scenes,sceneIndex,clicks,changeBeforeClick,lastX
+    global gRunning,scenes,sceneIndex,clicks,changeBeforeClick,lastX,leaveX,leaveY
+    if screen.stage="shopleave"
+        leaveX := screen.x,leaveY := screen.y
     if changeBeforeClick {
         sceneIndex += 1,changeBeforeClick := false
     }

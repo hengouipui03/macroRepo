@@ -1,6 +1,9 @@
 ﻿; [Reward popups] -> Result modal -> Next -> exit row -> wait for a fresh Vote Start.
-; The Village Shop popup (Misty Village) can cover the result modal; it is
-; closed first: the unit manager (which can hide the shop's X), then its X.
+; The Village Shop popup (Misty Village) can cover the result modal or the
+; exit row; it is closed first: the unit manager (which can hide the shop's
+; X), then its X, then "LEAVE THE SHOP?" -> Leave. The shop sits on top of
+; everything, so it is read before the other end screens (an exit row read
+; first once cancelled the X click on its pre-click recheck).
 ; The exit row is Return to lobby (left) and one button on its right whose word
 ; changes with the outcome and mode (Replay, Retry, Next) but always leads to
 ; the next Vote Start; it is found by position, not by its word. Stage name
@@ -8,9 +11,11 @@
 global gEndHandling := false,gAwaitingReplayMap := false,gAwaitingLobby := false,gEndResult := ""
 global gEndNextClickAt := 0,gEndScreenAt := 0,gEndScreenCache := 0
 global gEndRewardOcrQuietUntil := 0,gEndShopOcrQuietUntil := 0
-; Reference-space title band of the Village Shop popup, and its X when no red
-; control can be found there (it may be under the unit manager until F closes it).
-global END_SHOP_TITLE := [300,190,520,235],END_SHOP_CLOSE := {x:525,y:218}
+; Reference-space band read for the Village Shop title and its "LEAVE THE
+; SHOP?" confirmation (word boxes: Leave and Stay share one line), the shop's
+; X when no red control can be found there (it may be under the unit manager
+; until F closes it), and the confirmation's Leave when its word is unread.
+global END_SHOP_BAND := [250,190,560,365],END_SHOP_CLOSE := {x:525,y:218},END_SHOP_LEAVE := {x:329,y:343}
 ; Reference-space band of the reward popup's "(Click anywhere to continue)".
 global END_REWARD_CAPTION := {x1:320,y1:498,x2:480,y2:518}
 
@@ -50,12 +55,31 @@ EndScreenColours(frame) {
     return covered?"covered":"none"
 }
 
-ParseVillageShopRows(rows) {
-    global END_SHOP_CLOSE
-    for row in rows {
-        if RegExMatch(NormalizeWords(row.text),"village\s*shop")
-            return {stage:"shop",result:"",x:END_SHOP_CLOSE.x,y:END_SHOP_CLOSE.y}
+; Word boxes of END_SHOP_BAND: the confirmation ("leave the shop", with the
+; Leave button = the lowest "leave" word in the left half) wins over the shop
+; title ("village shop"), which stays visible behind it.
+ParseVillageShopWords(words,geometry) {
+    global END_SHOP_CLOSE,END_SHOP_LEAVE
+    list := []
+    for word in words
+        list.Push({text:NormalizeWords(word.text),x:(word.x+word.w/2)*800/geometry.cw,y:(word.y+word.h/2)*600/geometry.ch})
+    confirm := false,title := false,leave := 0
+    for index,word in list {
+        next := index<list.Length?list[index+1].text:""
+        after := index+1<list.Length?list[index+2].text:""
+        if word.text="leave" && next="the" && RegExMatch(after,"^shop")
+            confirm := true
+        if word.text="village" && RegExMatch(next,"^shop")
+            title := true
+        if word.text="leave" && word.x<400 && (!leave || word.y>leave.y)
+            leave := word
     }
+    if confirm {
+        point := leave && leave.y>=END_SHOP_LEAVE.y-30 ? leave : END_SHOP_LEAVE
+        return {stage:"shopleave",result:"",x:point.x,y:point.y}
+    }
+    if title
+        return {stage:"shop",result:"",x:END_SHOP_CLOSE.x,y:END_SHOP_CLOSE.y}
     return EndEmptyScreen()
 }
 
@@ -162,13 +186,20 @@ ParseEndScreenRows(rows,geometry,rightButton := false) {
 }
 
 ReadEndScreen(force := false) {
-    global gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil,gEndHandling,gEndShopOcrQuietUntil,END_SHOP_TITLE
+    global gEndScreenAt,gEndScreenCache,gEndRewardOcrQuietUntil,gEndHandling,gEndShopOcrQuietUntil,END_SHOP_BAND
     if !force && gEndScreenCache && A_TickCount-gEndScreenAt<300
         return gEndScreenCache
     geometry := WindowGeometry(),screen := EndEmptyScreen()
     if geometry {
         kind := EndScreenColours(RefPixels(100,60,780,522))
-        if kind="next"
+        ; The Village Shop first: it covers whatever end screen is under it.
+        ; Read only once an end screen shows (never during normal play).
+        if (kind!="none" || gEndHandling) && (force || A_TickCount>=gEndShopOcrQuietUntil) {
+            screen := ParseVillageShopWords(ReadOcrRows(END_SHOP_BAND[1],END_SHOP_BAND[2],END_SHOP_BAND[3],END_SHOP_BAND[4],true),geometry)
+            if screen.stage="none"
+                gEndShopOcrQuietUntil := A_TickCount+3000
+        }
+        if screen.stage="none" && kind="next"
             screen := ParseEndScreenRows(ReadOcrRows(250,365,400,435),geometry)
         if screen.stage="none" && (kind="replay" || gEndHandling) {
             ; Focused crops are important: full-screen OCR can miss Replay.
@@ -185,11 +216,6 @@ ReadEndScreen(force := false) {
             ; start an OCR read on every end-screen check.
             if screen.stage="none"
                 gEndRewardOcrQuietUntil := A_TickCount+3000
-        }
-        if screen.stage="none" && (kind="covered" || gEndHandling) && (force || A_TickCount>=gEndShopOcrQuietUntil) {
-            screen := ParseVillageShopRows(ReadOcrRows(END_SHOP_TITLE*))
-            if screen.stage="none"
-                gEndShopOcrQuietUntil := A_TickCount+3000
         }
     }
     gEndScreenCache := screen,gEndScreenAt := A_TickCount
@@ -255,9 +281,18 @@ TryEndState() {
     deadline := A_TickCount+60000
     while gRunning && A_TickCount<deadline {
         screen := ReadEndScreen()
-        if screen.stage="shop" {
+        if screen.stage="shopleave" {
+            ; "LEAVE THE SHOP?" after the X: the green Leave, never Stay.
+            if ClickEndGameButton(screen) {
+                Log("Endgame: confirmed Leave on the Village Shop; carrying on with the end screen.")
+                gEndScreenAt := 0,gEndScreenCache := 0
+                if !ActionPause(600)
+                    return false
+                continue
+            }
+        } else if screen.stage="shop" {
             if CloseVillageShop(screen) {
-                Log("Endgame: Village Shop closed; carrying on with the result screen.")
+                Log("Endgame: Village Shop X clicked; waiting for its Leave confirmation.")
                 gEndScreenAt := 0,gEndScreenCache := 0
                 if !ActionPause(600)
                     return false
